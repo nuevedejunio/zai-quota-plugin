@@ -77,3 +77,90 @@ export function resolveKey(
   }
   return undefined;
 }
+
+export type BarCellKind = "label" | "filled" | "empty";
+
+export interface BarCell {
+  char: string;
+  kind: BarCellKind;
+  bgKind?: "filled" | "empty";
+}
+
+export interface RgbaLike {
+  toInts(): [number, number, number, number];
+}
+
+export interface BarThemeColors {
+  primary?: unknown;
+  text?: unknown;
+  textMuted?: unknown;
+  backgroundPanel?: unknown;
+}
+
+export const BAR_WIDTH = 10;
+export const FILL_RATIO = 0.6;
+export const EMPTY_RATIO = 0.25;
+
+const FALLBACK_HEX = "#666666";
+const BLACK_PANEL: RgbaLike = { toInts: () => [0, 0, 0, 255] };
+
+export function buildBarCells(percent: number): BarCell[] {
+  const label = `${percent}%`;
+  const filled = Math.min(BAR_WIDTH, Math.max(0, Math.floor(percent / 10)));
+  const cells: BarCell[] = [];
+  for (let i = 0; i < BAR_WIDTH; i++) {
+    const bgKind: "filled" | "empty" = i < filled ? "filled" : "empty";
+    const labelChar = label[i];
+    if (labelChar !== undefined) {
+      cells.push({ char: labelChar, kind: "label", bgKind });
+    } else {
+      cells.push({ char: "█", kind: bgKind });
+    }
+  }
+  return cells;
+}
+
+export function blendRatio(cell: BarCell): number {
+  const bgKind = cell.bgKind ?? cell.kind;
+  return bgKind === "filled" ? FILL_RATIO : EMPTY_RATIO;
+}
+
+export function asRgbaLike(value: unknown): RgbaLike | undefined {
+  if (typeof (value as RgbaLike | null)?.toInts === "function") return (value as RgbaLike);
+  if (typeof value !== "object" || value === null) return undefined;
+  const { r, g, b } = value as { r?: unknown; g?: unknown; b?: unknown };
+  if (typeof r !== "number" || typeof g !== "number" || typeof b !== "number") return undefined;
+  return { toInts: () => [r, g, b, 255] };
+}
+
+export function resolveBarColors(theme: BarThemeColors | undefined): {
+  primary: RgbaLike | undefined;
+  panel: RgbaLike;
+} {
+  const primary =
+    asRgbaLike(theme?.primary) ?? asRgbaLike(theme?.text) ?? asRgbaLike(theme?.textMuted);
+  const panel = asRgbaLike(theme?.backgroundPanel) ?? BLACK_PANEL;
+  return { primary, panel };
+}
+
+function rgbChannels(color: RgbaLike | undefined): [number, number, number] | undefined {
+  if (!color || typeof color.toInts !== "function") return undefined;
+  const [r, g, b] = color.toInts();
+  return [r, g, b];
+}
+
+export function blendShade(
+  primaryRgb: RgbaLike | undefined,
+  panelRgb: RgbaLike | undefined,
+  ratio: number,
+): string {
+  const base = rgbChannels(primaryRgb);
+  if (!base) return FALLBACK_HEX;
+  const panel = rgbChannels(panelRgb) ?? [0, 0, 0];
+  const clampedRatio = Math.min(1, Math.max(0, ratio));
+  const byte = (value: number) =>
+    Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, "0");
+  const mix = (channel: number, panelChannel: number) =>
+    byte(clampedRatio * channel + (1 - clampedRatio) * panelChannel);
+  return `#${mix(base[0]!, panel[0]!)}${mix(base[1]!, panel[1]!)}${mix(base[2]!, panel[2]!)}`;
+}

@@ -1,5 +1,17 @@
 import { describe, expect, it } from "bun:test";
-import { fetchQuota, formatCountdown, parseQuota, resolveKey } from "../src/quota";
+import {
+  blendRatio,
+  blendShade,
+  buildBarCells,
+  EMPTY_RATIO,
+  fetchQuota,
+  FILL_RATIO,
+  formatCountdown,
+  parseQuota,
+  resolveBarColors,
+  resolveKey,
+} from "../src/quota";
+import type { BarCell, RgbaLike } from "../src/quota";
 
 const fixture = {
   code: 200,
@@ -187,5 +199,204 @@ describe("fetchQuota", () => {
     } finally {
       server.stop(true);
     }
+  });
+});
+
+const rgbaLike = (r: number, g: number, b: number, a = 255): RgbaLike => ({
+  toInts: () => [r, g, b, a],
+});
+
+const filledRegion = (cells: ReturnType<typeof buildBarCells>): number =>
+  cells.filter((c) => (c.bgKind ?? c.kind) === "filled").length;
+
+describe("buildBarCells", () => {
+  it("31% → exactly 10 cells: 3 filled, 7 empty, label '31%' in cols 0–2", () => {
+    const cells = buildBarCells(31);
+    expect(cells).toHaveLength(10);
+    expect(filledRegion(cells)).toBe(3);
+    expect(cells.filter((c) => (c.bgKind ?? c.kind) === "empty")).toHaveLength(7);
+    expect(cells.slice(0, 3).map((c) => c.char).join("")).toBe("31%");
+    expect(cells.slice(0, 3).every((c) => c.kind === "label")).toBe(true);
+    expect(cells.slice(3).every((c) => c.char === "█")).toBe(true);
+  });
+
+  it("31% → label cells carry bgKind 'filled'", () => {
+    const cells = buildBarCells(31);
+    expect(cells.slice(0, 3).every((c) => c.bgKind === "filled")).toBe(true);
+    expect(cells.slice(3).every((c) => c.bgKind === undefined)).toBe(true);
+  });
+
+  it("0% → 0 filled, label '0%' on empty-shade cells", () => {
+    const cells = buildBarCells(0);
+    expect(cells).toHaveLength(10);
+    expect(filledRegion(cells)).toBe(0);
+    expect(cells.slice(0, 2).map((c) => c.char).join("")).toBe("0%");
+    expect(cells.slice(0, 2).every((c) => c.bgKind === "empty")).toBe(true);
+  });
+
+  it("100% → 10 filled, label '100%' spans 4 cells", () => {
+    const cells = buildBarCells(100);
+    expect(cells).toHaveLength(10);
+    expect(filledRegion(cells)).toBe(10);
+    expect(cells.slice(0, 4).map((c) => c.char).join("")).toBe("100%");
+    expect(cells.slice(0, 4).every((c) => c.bgKind === "filled")).toBe(true);
+  });
+
+  it("5% → 0 filled, label cells take empty shade (label wider than fill)", () => {
+    const cells = buildBarCells(5);
+    expect(filledRegion(cells)).toBe(0);
+    expect(cells.slice(0, 2).map((c) => c.char).join("")).toBe("5%");
+    expect(cells.slice(0, 2).every((c) => c.bgKind === "empty")).toBe(true);
+    expect(blendRatio(cells[0]!)).toBe(EMPTY_RATIO);
+  });
+
+  it("bucket boundaries: 30 → 3, 39.9 → 3, 40 → 4", () => {
+    expect(filledRegion(buildBarCells(30))).toBe(3);
+    expect(filledRegion(buildBarCells(39.9))).toBe(3);
+    expect(filledRegion(buildBarCells(40))).toBe(4);
+    expect(buildBarCells(39.9).map((c) => c.char).join("")).toBe("39.9%█████");
+  });
+
+  it("clamps out-of-range percents without crashing", () => {
+    expect(filledRegion(buildBarCells(-5))).toBe(0);
+    expect(filledRegion(buildBarCells(150))).toBe(10);
+    expect(buildBarCells(Number.NaN).every((c) => c.kind === "empty" || c.kind === "label")).toBe(
+      true,
+    );
+    expect(buildBarCells(Number.NaN)).toHaveLength(10);
+  });
+});
+
+describe("blendRatio", () => {
+  it("orders filled > empty (0.6 / 0.25)", () => {
+    expect(blendRatio({ char: "█", kind: "filled" })).toBe(FILL_RATIO);
+    expect(blendRatio({ char: "█", kind: "empty" })).toBe(EMPTY_RATIO);
+    expect(FILL_RATIO).toBe(0.6);
+    expect(EMPTY_RATIO).toBe(0.25);
+    expect(FILL_RATIO).toBeGreaterThan(EMPTY_RATIO);
+  });
+
+  it("label ratio follows the replaced block kind", () => {
+    const full = buildBarCells(31);
+    expect(blendRatio(full[0]!)).toBe(FILL_RATIO);
+    expect(blendRatio(full[2]!)).toBe(FILL_RATIO);
+    expect(blendRatio(full[3]!)).toBe(EMPTY_RATIO);
+    const thin = buildBarCells(5);
+    expect(blendRatio(thin[0]!)).toBe(EMPTY_RATIO);
+    expect(blendRatio(thin[1]!)).toBe(EMPTY_RATIO);
+  });
+});
+
+describe("resolveBarColors", () => {
+  const theme = {
+    primary: rgbaLike(10, 20, 30),
+    text: rgbaLike(200, 200, 200),
+    textMuted: rgbaLike(100, 100, 100),
+    backgroundPanel: rgbaLike(20, 20, 20),
+  };
+
+  it("uses primary and backgroundPanel when present", () => {
+    const colors = resolveBarColors(theme);
+    expect(colors.primary?.toInts()).toEqual([10, 20, 30, 255]);
+    expect(colors.panel.toInts()).toEqual([20, 20, 20, 255]);
+  });
+
+  it("supports plain {r,g,b} theme objects", () => {
+    const colors = resolveBarColors({ primary: { r: 1, g: 2, b: 3 } });
+    expect(colors.primary?.toInts()).toEqual([1, 2, 3, 255]);
+  });
+
+  it("falls back primary→text→textMuted when primary is missing", () => {
+    const viaText = resolveBarColors({ text: theme.text, textMuted: theme.textMuted });
+    expect(viaText.primary?.toInts()).toEqual([200, 200, 200, 255]);
+    const viaTextMuted = resolveBarColors({ textMuted: theme.textMuted });
+    expect(viaTextMuted.primary?.toInts()).toEqual([100, 100, 100, 255]);
+  });
+
+  it("falls back to a black panel when backgroundPanel is missing", () => {
+    const colors = resolveBarColors({ primary: theme.primary });
+    expect(colors.panel.toInts()).toEqual([0, 0, 0, 255]);
+  });
+
+  it("returns undefined primary and black panel for garbage theme values", () => {
+    const colors = resolveBarColors({ primary: "#ff0000", text: 42, textMuted: null });
+    expect(colors.primary).toBeUndefined();
+    expect(colors.panel.toInts()).toEqual([0, 0, 0, 255]);
+    const nothing = resolveBarColors(undefined);
+    expect(nothing.primary).toBeUndefined();
+    expect(nothing.panel.toInts()).toEqual([0, 0, 0, 255]);
+  });
+});
+
+const PANEL = rgbaLike(20, 20, 20);
+const PRIMARY = rgbaLike(236, 91, 43);
+
+const channels = (hex: string): [number, number, number] => [
+  parseInt(hex.slice(1, 3), 16),
+  parseInt(hex.slice(3, 5), 16),
+  parseInt(hex.slice(5, 7), 16),
+];
+
+const cellHex = (cell: BarCell, colors = resolveBarColors({ primary: PRIMARY, backgroundPanel: PANEL })) =>
+  blendShade(colors.primary, colors.panel, blendRatio(cell));
+
+describe("blendShade", () => {
+  it("emits opaque #RRGGBB with per-channel round(ratio·base + (1−ratio)·panel)", () => {
+    expect(blendShade(rgbaLike(255, 0, 0), rgbaLike(0, 0, 0), 0.6)).toBe("#990000");
+    expect(blendShade(rgbaLike(0, 17, 255), rgbaLike(0, 0, 0), 0.25)).toBe("#000440");
+  });
+
+  it("rounds half-up and clamps the ratio", () => {
+    expect(blendShade(rgbaLike(255, 255, 255), rgbaLike(0, 0, 0), 0.5)).toBe("#808080");
+    expect(blendShade(rgbaLike(255, 255, 255), rgbaLike(0, 0, 0), 2)).toBe("#ffffff");
+    expect(blendShade(rgbaLike(255, 255, 255), rgbaLike(0, 0, 0), -1)).toBe("#000000");
+  });
+
+  it("blends the spec example over the panel, never emitting alpha bytes", () => {
+    const filled = blendShade(PRIMARY, PANEL, FILL_RATIO);
+    const empty = blendShade(PRIMARY, PANEL, EMPTY_RATIO);
+    expect(channels(filled)).toEqual([150, 63, 34]);
+    expect(channels(empty)).toEqual([74, 38, 26]);
+    for (const hex of [filled, empty, blendShade(PRIMARY, undefined, 1)]) {
+      expect(hex).toMatch(/^#[0-9a-f]{6}$/);
+      expect(hex).toHaveLength(7);
+    }
+  });
+
+  it("keeps saturation ordering primary > filled blend > empty blend per channel", () => {
+    const filled = channels(blendShade(PRIMARY, PANEL, FILL_RATIO));
+    const empty = channels(blendShade(PRIMARY, PANEL, EMPTY_RATIO));
+    const primary = channels(blendShade(PRIMARY, PANEL, 1));
+    primary.forEach((channel, i) => {
+      expect(channel).toBeGreaterThan(filled[i]!);
+      expect(filled[i]!).toBeGreaterThan(empty[i]!);
+    });
+  });
+
+  it("label-cell hex === replaced-block hex (47% filled case, label fg pure primary)", () => {
+    const colors = resolveBarColors({ primary: PRIMARY, backgroundPanel: PANEL });
+    const cells = buildBarCells(47);
+    const filledHex = cellHex(cells[3]!, colors);
+    expect(cells.slice(0, 4).every((c) => cellHex(c, colors) === filledHex)).toBe(true);
+    expect(blendShade(colors.primary, undefined, 1)).toBe("#ec5b2b");
+    expect(blendShade(colors.primary, undefined, 1)).not.toBe(filledHex);
+  });
+
+  it("label-cell hex === empty hex when label spans the empty region (5%, 1%)", () => {
+    for (const percent of [5, 1]) {
+      const cells = buildBarCells(percent);
+      const emptyHex = cellHex(cells[2]!);
+      expect(cells.slice(0, 2).every((c) => cellHex(c) === emptyHex)).toBe(true);
+    }
+  });
+
+  it("returns the fallback hex when primary is missing or malformed", () => {
+    expect(blendShade(undefined, PANEL, 0.6)).toBe("#666666");
+    expect(blendShade({} as RgbaLike, undefined, 0.25)).toBe("#666666");
+  });
+
+  it("falls back to a black panel base when the panel is missing", () => {
+    expect(blendShade(PRIMARY, undefined, FILL_RATIO)).toBe("#8e371a");
+    expect(blendShade(PRIMARY, undefined, EMPTY_RATIO)).toBe("#3b170b");
   });
 });

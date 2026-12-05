@@ -3,6 +3,9 @@
   "type": "module",
   "private": true,
   "license": "MIT",
+  "exports": {
+    "./tui": "./glm-quota.tsx"
+  },
   "peerDependencies": {
     "@opentui/core": ">=0.8.0",
     "@opentui/solid": ">=0.8.0",

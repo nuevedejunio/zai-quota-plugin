@@ -1,6 +1,13 @@
 /** @jsxImportSource @opentui/solid */
-import type { TuiPlugin, TuiPluginModule } from "@opencode-ai/plugin/tui"
+import type { TuiPlugin, TuiPluginModule, TuiThemeCurrent } from "@opencode-ai/plugin/tui"
 import { createSignal } from "solid-js"
+import {
+  asRgbaLike,
+  blendRatio,
+  blendShade,
+  buildBarCells,
+  resolveBarColors,
+} from "./src/quota"
 
 interface PluginOptions {
   apiKey?: string
@@ -88,13 +95,27 @@ function resolveKey(
   return undefined
 }
 
-function quotaLine(window: QuotaWindow): string {
-  const label = window.label === "5h" ? "5h   " : "week "
+function quotaBarLine(window: QuotaWindow, theme: TuiThemeCurrent | undefined) {
+  const colors = resolveBarColors(theme)
+  const text = asRgbaLike(theme?.text)
+  const prefix = window.label === "5h" ? "5h   " : "week "
   const suffix =
     window.nextResetTime !== undefined
       ? ` · resets ${formatCountdown(window.nextResetTime)}`
       : ""
-  return `${label}${window.percentage}%${suffix}`
+  return (
+    <text fg={blendShade(text, undefined, 1)}>
+      {prefix}
+      {buildBarCells(window.percentage).map((cell) => {
+        const bg = blendShade(colors.primary, colors.panel, blendRatio(cell))
+        const fg = cell.kind === "label" ? blendShade(colors.primary, undefined, 1) : bg
+        // text nodes apply colors only via style.fg/style.bg; direct fg/bg props are dropped
+        const spanStyle = { fg, bg } as never
+        return <span style={spanStyle}>{cell.char}</span>
+      })}
+      {suffix}
+    </text>
+  )
 }
 
 const tui: TuiPlugin = async (api, options) => {
@@ -129,13 +150,13 @@ const tui: TuiPlugin = async (api, options) => {
     slots: {
       sidebar_content: (ctx) => {
         const state = quota()
-        const muted = ctx.theme.current.textMuted
-        const base = ctx.theme.current.text
+        const theme = ctx.theme.current
+        const muted = theme.textMuted
         return (
           <box flexDirection="column">
             <text fg={muted}>Z.ai quota</text>
-            {state?.fiveHour && <text fg={base}>{quotaLine(state.fiveHour)}</text>}
-            {state?.weekly && <text fg={base}>{quotaLine(state.weekly)}</text>}
+            {state?.fiveHour && quotaBarLine(state.fiveHour, theme)}
+            {state?.weekly && quotaBarLine(state.weekly, theme)}
             {!state && error() && <text fg={muted}>{error()}</text>}
           </box>
         )
