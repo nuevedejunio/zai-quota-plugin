@@ -33,7 +33,10 @@ function quotaBarLine(window: QuotaWindow, theme: TuiThemeCurrent | undefined) {
       {prefix}
       {buildBarCells(window.percentage).map((cell) => {
         const bg = blendShade(colors.primary, colors.panel, blendRatio(cell))
-        const fg = cell.kind === "label" ? blendShade(colors.primary, undefined, 1) : bg
+        const fg =
+          cell.kind === "filledLabel" || cell.kind === "emptyLabel"
+            ? blendShade(colors.primary, undefined, 1)
+            : bg
         // text nodes apply colors only via style.fg/style.bg; direct fg/bg props are dropped
         const spanStyle = { fg, bg } as never
         return <span style={spanStyle}>{cell.char}</span>

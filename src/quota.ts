@@ -78,12 +78,11 @@ export function resolveKey(
   return undefined;
 }
 
-export type BarCellKind = "label" | "filled" | "empty";
+export type BarCellKind = "filledLabel" | "emptyLabel" | "filled" | "empty";
 
 export interface BarCell {
   char: string;
   kind: BarCellKind;
-  bgKind?: "filled" | "empty";
 }
 
 export interface RgbaLike {
@@ -109,20 +108,18 @@ export function buildBarCells(percent: number): BarCell[] {
   const filled = Math.min(BAR_WIDTH, Math.max(0, Math.floor(percent / 10)));
   const cells: BarCell[] = [];
   for (let i = 0; i < BAR_WIDTH; i++) {
-    const bgKind: "filled" | "empty" = i < filled ? "filled" : "empty";
     const labelChar = label[i];
     if (labelChar !== undefined) {
-      cells.push({ char: labelChar, kind: "label", bgKind });
+      cells.push({ char: labelChar, kind: i < filled ? "filledLabel" : "emptyLabel" });
     } else {
-      cells.push({ char: "█", kind: bgKind });
+      cells.push({ char: "█", kind: i < filled ? "filled" : "empty" });
     }
   }
   return cells;
 }
 
 export function blendRatio(cell: BarCell): number {
-  const bgKind = cell.bgKind ?? cell.kind;
-  return bgKind === "filled" ? FILL_RATIO : EMPTY_RATIO;
+  return cell.kind === "filled" || cell.kind === "filledLabel" ? FILL_RATIO : EMPTY_RATIO;
 }
 
 export function asRgbaLike(value: unknown): RgbaLike | undefined {

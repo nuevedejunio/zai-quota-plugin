@@ -207,23 +207,23 @@ const rgbaLike = (r: number, g: number, b: number, a = 255): RgbaLike => ({
 });
 
 const filledRegion = (cells: ReturnType<typeof buildBarCells>): number =>
-  cells.filter((c) => (c.bgKind ?? c.kind) === "filled").length;
+  cells.filter((c) => c.kind === "filled" || c.kind === "filledLabel").length;
 
 describe("buildBarCells", () => {
   it("31% → exactly 10 cells: 3 filled, 7 empty, label '31%' in cols 0–2", () => {
     const cells = buildBarCells(31);
     expect(cells).toHaveLength(10);
     expect(filledRegion(cells)).toBe(3);
-    expect(cells.filter((c) => (c.bgKind ?? c.kind) === "empty")).toHaveLength(7);
+    expect(cells.filter((c) => c.kind === "empty")).toHaveLength(7);
     expect(cells.slice(0, 3).map((c) => c.char).join("")).toBe("31%");
-    expect(cells.slice(0, 3).every((c) => c.kind === "label")).toBe(true);
+    expect(cells.slice(0, 3).every((c) => c.kind === "filledLabel")).toBe(true);
     expect(cells.slice(3).every((c) => c.char === "█")).toBe(true);
   });
 
-  it("31% → label cells carry bgKind 'filled'", () => {
+  it("31% → label cells are filledLabel, block cells are empty", () => {
     const cells = buildBarCells(31);
-    expect(cells.slice(0, 3).every((c) => c.bgKind === "filled")).toBe(true);
-    expect(cells.slice(3).every((c) => c.bgKind === undefined)).toBe(true);
+    expect(cells.slice(0, 3).every((c) => c.kind === "filledLabel")).toBe(true);
+    expect(cells.slice(3).every((c) => c.kind === "empty")).toBe(true);
   });
 
   it("0% → 0 filled, label '0%' on empty-shade cells", () => {
@@ -231,7 +231,7 @@ describe("buildBarCells", () => {
     expect(cells).toHaveLength(10);
     expect(filledRegion(cells)).toBe(0);
     expect(cells.slice(0, 2).map((c) => c.char).join("")).toBe("0%");
-    expect(cells.slice(0, 2).every((c) => c.bgKind === "empty")).toBe(true);
+    expect(cells.slice(0, 2).every((c) => c.kind === "emptyLabel")).toBe(true);
   });
 
   it("100% → 10 filled, label '100%' spans 4 cells", () => {
@@ -239,14 +239,14 @@ describe("buildBarCells", () => {
     expect(cells).toHaveLength(10);
     expect(filledRegion(cells)).toBe(10);
     expect(cells.slice(0, 4).map((c) => c.char).join("")).toBe("100%");
-    expect(cells.slice(0, 4).every((c) => c.bgKind === "filled")).toBe(true);
+    expect(cells.slice(0, 4).every((c) => c.kind === "filledLabel")).toBe(true);
   });
 
   it("5% → 0 filled, label cells take empty shade (label wider than fill)", () => {
     const cells = buildBarCells(5);
     expect(filledRegion(cells)).toBe(0);
     expect(cells.slice(0, 2).map((c) => c.char).join("")).toBe("5%");
-    expect(cells.slice(0, 2).every((c) => c.bgKind === "empty")).toBe(true);
+    expect(cells.slice(0, 2).every((c) => c.kind === "emptyLabel")).toBe(true);
     expect(blendRatio(cells[0]!)).toBe(EMPTY_RATIO);
   });
 
@@ -260,7 +260,7 @@ describe("buildBarCells", () => {
   it("clamps out-of-range percents without crashing", () => {
     expect(filledRegion(buildBarCells(-5))).toBe(0);
     expect(filledRegion(buildBarCells(150))).toBe(10);
-    expect(buildBarCells(Number.NaN).every((c) => c.kind === "empty" || c.kind === "label")).toBe(
+    expect(buildBarCells(Number.NaN).every((c) => c.kind === "empty" || c.kind === "emptyLabel")).toBe(
       true,
     );
     expect(buildBarCells(Number.NaN)).toHaveLength(10);
@@ -271,6 +271,8 @@ describe("blendRatio", () => {
   it("orders filled > empty (0.6 / 0.25)", () => {
     expect(blendRatio({ char: "█", kind: "filled" })).toBe(FILL_RATIO);
     expect(blendRatio({ char: "█", kind: "empty" })).toBe(EMPTY_RATIO);
+    expect(blendRatio({ char: "3", kind: "filledLabel" })).toBe(FILL_RATIO);
+    expect(blendRatio({ char: "5", kind: "emptyLabel" })).toBe(EMPTY_RATIO);
     expect(FILL_RATIO).toBe(0.6);
     expect(EMPTY_RATIO).toBe(0.25);
     expect(FILL_RATIO).toBeGreaterThan(EMPTY_RATIO);
