@@ -78,48 +78,8 @@ export function resolveKey(
   return undefined;
 }
 
-export type BarCellKind = "filledLabel" | "emptyLabel" | "filled" | "empty";
-
-export interface BarCell {
-  char: string;
-  kind: BarCellKind;
-}
-
 export interface RgbaLike {
   toInts(): [number, number, number, number];
-}
-
-export interface BarThemeColors {
-  primary?: unknown;
-  text?: unknown;
-  textMuted?: unknown;
-  backgroundPanel?: unknown;
-}
-
-export const BAR_WIDTH = 10;
-export const FILL_RATIO = 0.6;
-export const EMPTY_RATIO = 0.25;
-
-const FALLBACK_HEX = "#666666";
-const BLACK_PANEL: RgbaLike = { toInts: () => [0, 0, 0, 255] };
-
-export function buildBarCells(percent: number): BarCell[] {
-  const label = `${percent}%`;
-  const filled = Math.min(BAR_WIDTH, Math.max(0, Math.floor(percent / 10)));
-  const cells: BarCell[] = [];
-  for (let i = 0; i < BAR_WIDTH; i++) {
-    const labelChar = label[i];
-    if (labelChar !== undefined) {
-      cells.push({ char: labelChar, kind: i < filled ? "filledLabel" : "emptyLabel" });
-    } else {
-      cells.push({ char: "█", kind: i < filled ? "filled" : "empty" });
-    }
-  }
-  return cells;
-}
-
-export function blendRatio(cell: BarCell): number {
-  return cell.kind === "filled" || cell.kind === "filledLabel" ? FILL_RATIO : EMPTY_RATIO;
 }
 
 export function asRgbaLike(value: unknown): RgbaLike | undefined {
@@ -130,34 +90,15 @@ export function asRgbaLike(value: unknown): RgbaLike | undefined {
   return { toInts: () => [r, g, b, 255] };
 }
 
-export function resolveBarColors(theme: BarThemeColors | undefined): {
-  primary: RgbaLike | undefined;
-  panel: RgbaLike;
-} {
-  const primary =
-    asRgbaLike(theme?.primary) ?? asRgbaLike(theme?.text) ?? asRgbaLike(theme?.textMuted);
-  const panel = asRgbaLike(theme?.backgroundPanel) ?? BLACK_PANEL;
-  return { primary, panel };
-}
+export type CompactBarCell = { char: "▪" | "▫"; filled: boolean };
 
-function rgbChannels(color: RgbaLike | undefined): [number, number, number] | undefined {
-  if (!color || typeof color.toInts !== "function") return undefined;
-  const [r, g, b] = color.toInts();
-  return [r, g, b];
-}
-
-export function blendShade(
-  primaryRgb: RgbaLike | undefined,
-  panelRgb: RgbaLike | undefined,
-  ratio: number,
-): string {
-  const base = rgbChannels(primaryRgb);
-  if (!base) return FALLBACK_HEX;
-  const panel = rgbChannels(panelRgb) ?? [0, 0, 0];
-  const clampedRatio = Math.min(1, Math.max(0, ratio));
-  const byte = (value: number) =>
-    Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, "0");
-  const mix = (channel: number, panelChannel: number) =>
-    byte(clampedRatio * channel + (1 - clampedRatio) * panelChannel);
-  return `#${mix(base[0]!, panel[0]!)}${mix(base[1]!, panel[1]!)}${mix(base[2]!, panel[2]!)}`;
+export function buildCompactBarCells(percent: number): CompactBarCell[] {
+  const rounded = Math.round((percent / 100) * 7);
+  const filled = Number.isFinite(rounded) ? Math.min(7, Math.max(0, rounded)) : 0;
+  const cells: CompactBarCell[] = [];
+  for (let i = 0; i < 7; i++) {
+    const isFilled = i < filled;
+    cells.push({ char: isFilled ? "▪" : "▫", filled: isFilled });
+  }
+  return cells;
 }

@@ -1,17 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import {
-  blendRatio,
-  blendShade,
-  buildBarCells,
-  EMPTY_RATIO,
+  buildCompactBarCells,
   fetchQuota,
-  FILL_RATIO,
   formatCountdown,
   parseQuota,
-  resolveBarColors,
   resolveKey,
 } from "../src/quota";
-import type { BarCell, RgbaLike } from "../src/quota";
+import type { QuotaWindow } from "../src/quota";
+import { quotaRowSpans, quotaRowText, titleSpans } from "../glm-quota";
 
 const fixture = {
   code: 200,
@@ -202,203 +198,165 @@ describe("fetchQuota", () => {
   });
 });
 
-const rgbaLike = (r: number, g: number, b: number, a = 255): RgbaLike => ({
-  toInts: () => [r, g, b, a],
+const window5h: QuotaWindow = {
+  label: "5h",
+  percentage: 6,
+  nextResetTime: NOW + 52 * MIN,
+};
+
+const windowWeek: QuotaWindow = {
+  label: "week",
+  percentage: 85,
+  nextResetTime: NOW + (4 * 24 + 23) * 60 * MIN,
+};
+
+const filledCount = (percent: number): number =>
+  buildCompactBarCells(percent).filter((c) => c.filled).length;
+
+const glyphsOf = (row: string): string => (row.match(/[▪▫]/g) ?? []).join("");
+
+const ROW_SHAPE = /^(5h|week)\s{2,}\d{1,3}% [▪▫]{7}( ↻ \S.*)?$/;
+
+describe("buildCompactBarCells", () => {
+  it("always returns exactly 7 cells", () => {
+    for (const percent of [-5, 0, 1, 6, 50, 71, 72, 85, 99, 100, 150, Number.NaN]) {
+      expect(buildCompactBarCells(percent)).toHaveLength(7);
+    }
+  });
+
+  it("rounds to nearest: 50→4, 99→7, 0→0, 71→5, 72→5, 100→7", () => {
+    expect(filledCount(50)).toBe(4);
+    expect(filledCount(99)).toBe(7);
+    expect(filledCount(0)).toBe(0);
+    expect(filledCount(71)).toBe(5);
+    expect(filledCount(72)).toBe(5);
+    expect(filledCount(100)).toBe(7);
+  });
+
+  it("clamps out-of-range percents: -5→0, 150→7", () => {
+    expect(filledCount(-5)).toBe(0);
+    expect(filledCount(150)).toBe(7);
+  });
+
+  it("treats non-finite percents (NaN, ±Infinity) as 0 filled", () => {
+    expect(filledCount(Number.NaN)).toBe(0);
+    expect(filledCount(Number.POSITIVE_INFINITY)).toBe(0);
+    expect(filledCount(Number.NEGATIVE_INFINITY)).toBe(0);
+    expect(buildCompactBarCells(Number.NaN).every((c) => c.char === "▫")).toBe(true);
+  });
+
+  it("uses ▪ for filled, ▫ for empty, ordered filled-first", () => {
+    const cells = buildCompactBarCells(50);
+    expect(cells.every((c) => c.char === "▪" || c.char === "▫")).toBe(true);
+    expect(cells.every((c) => c.filled === (c.char === "▪"))).toBe(true);
+    expect(cells.map((c) => c.char).join("")).toBe("▪▪▪▪▫▫▫");
+    const firstEmpty = cells.findIndex((c) => !c.filled);
+    expect(cells.slice(0, firstEmpty).every((c) => c.filled)).toBe(true);
+    expect(cells.slice(firstEmpty).every((c) => !c.filled)).toBe(true);
+  });
 });
 
-const filledRegion = (cells: ReturnType<typeof buildBarCells>): number =>
-  cells.filter((c) => c.kind === "filled" || c.kind === "filledLabel").length;
-
-describe("buildBarCells", () => {
-  it("31% → exactly 10 cells: 3 filled, 7 empty, label '31%' in cols 0–2", () => {
-    const cells = buildBarCells(31);
-    expect(cells).toHaveLength(10);
-    expect(filledRegion(cells)).toBe(3);
-    expect(cells.filter((c) => c.kind === "empty")).toHaveLength(7);
-    expect(cells.slice(0, 3).map((c) => c.char).join("")).toBe("31%");
-    expect(cells.slice(0, 3).every((c) => c.kind === "filledLabel")).toBe(true);
-    expect(cells.slice(3).every((c) => c.char === "█")).toBe(true);
+describe("quotaRowText", () => {
+  it("renders the 5h fixture: '5h     6% ▫▫▫▫▫▫▫ ↻ 52m'", () => {
+    expect(quotaRowText(window5h, NOW)).toBe("5h     6% ▫▫▫▫▫▫▫ ↻ 52m");
   });
 
-  it("31% → label cells are filledLabel, block cells are empty", () => {
-    const cells = buildBarCells(31);
-    expect(cells.slice(0, 3).every((c) => c.kind === "filledLabel")).toBe(true);
-    expect(cells.slice(3).every((c) => c.kind === "empty")).toBe(true);
+  it("renders the week fixture: 'week  85% ▪▪▪▪▪▪▫ ↻ 4d 23h' with 6 filled / 1 empty", () => {
+    const row = quotaRowText(windowWeek, NOW);
+    expect(row).toBe("week  85% ▪▪▪▪▪▪▫ ↻ 4d 23h");
+    expect(glyphsOf(row).split("▪")).toHaveLength(7);
+    expect(row).toHaveLength(26);
   });
 
-  it("0% → 0 filled, label '0%' on empty-shade cells", () => {
-    const cells = buildBarCells(0);
-    expect(cells).toHaveLength(10);
-    expect(filledRegion(cells)).toBe(0);
-    expect(cells.slice(0, 2).map((c) => c.char).join("")).toBe("0%");
-    expect(cells.slice(0, 2).every((c) => c.kind === "emptyLabel")).toBe(true);
+  it("right-aligns the percent in a 4-char column", () => {
+    const percentColumn = (percentage: number) =>
+      quotaRowText({ label: "5h", percentage }, NOW).slice(5, 9);
+    expect(percentColumn(0)).toBe("  0%");
+    expect(percentColumn(6)).toBe("  6%");
+    expect(percentColumn(85)).toBe(" 85%");
+    expect(percentColumn(100)).toBe("100%");
   });
 
-  it("100% → 10 filled, label '100%' spans 4 cells", () => {
-    const cells = buildBarCells(100);
-    expect(cells).toHaveLength(10);
-    expect(filledRegion(cells)).toBe(10);
-    expect(cells.slice(0, 4).map((c) => c.char).join("")).toBe("100%");
-    expect(cells.slice(0, 4).every((c) => c.kind === "filledLabel")).toBe(true);
-  });
-
-  it("5% → 0 filled, label cells take empty shade (label wider than fill)", () => {
-    const cells = buildBarCells(5);
-    expect(filledRegion(cells)).toBe(0);
-    expect(cells.slice(0, 2).map((c) => c.char).join("")).toBe("5%");
-    expect(cells.slice(0, 2).every((c) => c.kind === "emptyLabel")).toBe(true);
-    expect(blendRatio(cells[0]!)).toBe(EMPTY_RATIO);
-  });
-
-  it("bucket boundaries: 30 → 3, 39.9 → 3, 40 → 4", () => {
-    expect(filledRegion(buildBarCells(30))).toBe(3);
-    expect(filledRegion(buildBarCells(39.9))).toBe(3);
-    expect(filledRegion(buildBarCells(40))).toBe(4);
-    expect(buildBarCells(39.9).map((c) => c.char).join("")).toBe("39.9%█████");
-  });
-
-  it("clamps out-of-range percents without crashing", () => {
-    expect(filledRegion(buildBarCells(-5))).toBe(0);
-    expect(filledRegion(buildBarCells(150))).toBe(10);
-    expect(buildBarCells(Number.NaN).every((c) => c.kind === "empty" || c.kind === "emptyLabel")).toBe(
-      true,
+  it("keeps the bar at 7 glyphs and the row ≤ 25 chars across percentages", () => {
+    for (const percentage of [0, 6, 50, 85, 99, 100]) {
+      const label = percentage === 100 ? "5h" : "week";
+      const row = quotaRowText(
+        { label, percentage, nextResetTime: NOW + 52 * MIN },
+        NOW,
+      );
+      expect(glyphsOf(row)).toHaveLength(7);
+      expect(row.length).toBeLessThanOrEqual(25);
+      expect(row).toMatch(ROW_SHAPE);
+    }
+    expect(quotaRowText({ label: "5h", percentage: 100, nextResetTime: NOW + 52 * MIN }, NOW)).toBe(
+      "5h   100% ▪▪▪▪▪▪▪ ↻ 52m",
     );
-    expect(buildBarCells(Number.NaN)).toHaveLength(10);
-  });
-});
-
-describe("blendRatio", () => {
-  it("orders filled > empty (0.6 / 0.25)", () => {
-    expect(blendRatio({ char: "█", kind: "filled" })).toBe(FILL_RATIO);
-    expect(blendRatio({ char: "█", kind: "empty" })).toBe(EMPTY_RATIO);
-    expect(blendRatio({ char: "3", kind: "filledLabel" })).toBe(FILL_RATIO);
-    expect(blendRatio({ char: "5", kind: "emptyLabel" })).toBe(EMPTY_RATIO);
-    expect(FILL_RATIO).toBe(0.6);
-    expect(EMPTY_RATIO).toBe(0.25);
-    expect(FILL_RATIO).toBeGreaterThan(EMPTY_RATIO);
+    expect(quotaRowText({ label: "week", percentage: 100, nextResetTime: NOW + 52 * MIN }, NOW)).toBe(
+      "week 100% ▪▪▪▪▪▪▪ ↻ 52m",
+    );
   });
 
-  it("label ratio follows the replaced block kind", () => {
-    const full = buildBarCells(31);
-    expect(blendRatio(full[0]!)).toBe(FILL_RATIO);
-    expect(blendRatio(full[2]!)).toBe(FILL_RATIO);
-    expect(blendRatio(full[3]!)).toBe(EMPTY_RATIO);
-    const thin = buildBarCells(5);
-    expect(blendRatio(thin[0]!)).toBe(EMPTY_RATIO);
-    expect(blendRatio(thin[1]!)).toBe(EMPTY_RATIO);
-  });
-});
-
-describe("resolveBarColors", () => {
-  const theme = {
-    primary: rgbaLike(10, 20, 30),
-    text: rgbaLike(200, 200, 200),
-    textMuted: rgbaLike(100, 100, 100),
-    backgroundPanel: rgbaLike(20, 20, 20),
-  };
-
-  it("uses primary and backgroundPanel when present", () => {
-    const colors = resolveBarColors(theme);
-    expect(colors.primary?.toInts()).toEqual([10, 20, 30, 255]);
-    expect(colors.panel.toInts()).toEqual([20, 20, 20, 255]);
+  it("omits the ↻ suffix entirely when nextResetTime is undefined", () => {
+    const row = quotaRowText({ label: "week", percentage: 42 }, NOW);
+    expect(row).toBe("week  42% ▪▪▪▫▫▫▫");
+    expect(row.includes("↻")).toBe(false);
+    expect(row.endsWith("▫")).toBe(true);
+    expect(row).toMatch(ROW_SHAPE);
   });
 
-  it("supports plain {r,g,b} theme objects", () => {
-    const colors = resolveBarColors({ primary: { r: 1, g: 2, b: 3 } });
-    expect(colors.primary?.toInts()).toEqual([1, 2, 3, 255]);
-  });
-
-  it("falls back primary→text→textMuted when primary is missing", () => {
-    const viaText = resolveBarColors({ text: theme.text, textMuted: theme.textMuted });
-    expect(viaText.primary?.toInts()).toEqual([200, 200, 200, 255]);
-    const viaTextMuted = resolveBarColors({ textMuted: theme.textMuted });
-    expect(viaTextMuted.primary?.toInts()).toEqual([100, 100, 100, 255]);
-  });
-
-  it("falls back to a black panel when backgroundPanel is missing", () => {
-    const colors = resolveBarColors({ primary: theme.primary });
-    expect(colors.panel.toInts()).toEqual([0, 0, 0, 255]);
-  });
-
-  it("returns undefined primary and black panel for garbage theme values", () => {
-    const colors = resolveBarColors({ primary: "#ff0000", text: 42, textMuted: null });
-    expect(colors.primary).toBeUndefined();
-    expect(colors.panel.toInts()).toEqual([0, 0, 0, 255]);
-    const nothing = resolveBarColors(undefined);
-    expect(nothing.primary).toBeUndefined();
-    expect(nothing.panel.toInts()).toEqual([0, 0, 0, 255]);
-  });
-});
-
-const PANEL = rgbaLike(20, 20, 20);
-const PRIMARY = rgbaLike(236, 91, 43);
-
-const channels = (hex: string): [number, number, number] => [
-  parseInt(hex.slice(1, 3), 16),
-  parseInt(hex.slice(3, 5), 16),
-  parseInt(hex.slice(5, 7), 16),
-];
-
-const cellHex = (cell: BarCell, colors = resolveBarColors({ primary: PRIMARY, backgroundPanel: PANEL })) =>
-  blendShade(colors.primary, colors.panel, blendRatio(cell));
-
-describe("blendShade", () => {
-  it("emits opaque #RRGGBB with per-channel round(ratio·base + (1−ratio)·panel)", () => {
-    expect(blendShade(rgbaLike(255, 0, 0), rgbaLike(0, 0, 0), 0.6)).toBe("#990000");
-    expect(blendShade(rgbaLike(0, 17, 255), rgbaLike(0, 0, 0), 0.25)).toBe("#000440");
-  });
-
-  it("rounds half-up and clamps the ratio", () => {
-    expect(blendShade(rgbaLike(255, 255, 255), rgbaLike(0, 0, 0), 0.5)).toBe("#808080");
-    expect(blendShade(rgbaLike(255, 255, 255), rgbaLike(0, 0, 0), 2)).toBe("#ffffff");
-    expect(blendShade(rgbaLike(255, 255, 255), rgbaLike(0, 0, 0), -1)).toBe("#000000");
-  });
-
-  it("blends the spec example over the panel, never emitting alpha bytes", () => {
-    const filled = blendShade(PRIMARY, PANEL, FILL_RATIO);
-    const empty = blendShade(PRIMARY, PANEL, EMPTY_RATIO);
-    expect(channels(filled)).toEqual([150, 63, 34]);
-    expect(channels(empty)).toEqual([74, 38, 26]);
-    for (const hex of [filled, empty, blendShade(PRIMARY, undefined, 1)]) {
-      expect(hex).toMatch(/^#[0-9a-f]{6}$/);
-      expect(hex).toHaveLength(7);
+  it("never renders the word 'resets' in any row", () => {
+    for (const percentage of [0, 6, 50, 85, 99, 100]) {
+      const withReset = quotaRowText(
+        { label: "5h", percentage, nextResetTime: NOW + 133 * MIN },
+        NOW,
+      );
+      const withoutReset = quotaRowText({ label: "5h", percentage }, NOW);
+      expect(withReset).not.toContain("resets");
+      expect(withoutReset).not.toContain("resets");
     }
   });
 
-  it("keeps saturation ordering primary > filled blend > empty blend per channel", () => {
-    const filled = channels(blendShade(PRIMARY, PANEL, FILL_RATIO));
-    const empty = channels(blendShade(PRIMARY, PANEL, EMPTY_RATIO));
-    const primary = channels(blendShade(PRIMARY, PANEL, 1));
-    primary.forEach((channel, i) => {
-      expect(channel).toBeGreaterThan(filled[i]!);
-      expect(filled[i]!).toBeGreaterThan(empty[i]!);
-    });
+  it("keeps src/ and glm-quota.tsx free of the word 'resets'", async () => {
+    for (const path of ["src/quota.ts", "glm-quota.tsx"]) {
+      const source = await Bun.file(new URL(`../${path}`, import.meta.url)).text();
+      expect(source.includes("resets")).toBe(false);
+    }
+  });
+});
+
+describe("quotaRowSpans color tokens", () => {
+  it("maps the title to theme.text with bold", () => {
+    expect(titleSpans()).toEqual([{ text: "Z.ai quota", fg: "text", bold: true }]);
   });
 
-  it("label-cell hex === replaced-block hex (47% filled case, label fg pure primary)", () => {
-    const colors = resolveBarColors({ primary: PRIMARY, backgroundPanel: PANEL });
-    const cells = buildBarCells(47);
-    const filledHex = cellHex(cells[3]!, colors);
-    expect(cells.slice(0, 4).every((c) => cellHex(c, colors) === filledHex)).toBe(true);
-    expect(blendShade(colors.primary, undefined, 1)).toBe("#ec5b2b");
-    expect(blendShade(colors.primary, undefined, 1)).not.toBe(filledHex);
+  it("renders the label prefix in textMuted and the percent in text", () => {
+    const spans = quotaRowSpans(windowWeek, NOW);
+    expect(spans[0]).toEqual({ text: "week ", fg: "textMuted" });
+    expect(spans[1]).toEqual({ text: " 85%", fg: "text" });
+    expect(spans[2]).toEqual({ text: " ", fg: "text" });
   });
 
-  it("label-cell hex === empty hex when label spans the empty region (5%, 1%)", () => {
-    for (const percent of [5, 1]) {
-      const cells = buildBarCells(percent);
-      const emptyHex = cellHex(cells[2]!);
-      expect(cells.slice(0, 2).every((c) => cellHex(c) === emptyHex)).toBe(true);
+  it("maps filled ▪ spans to primary and empty ▫ spans to textMuted", () => {
+    const spans = quotaRowSpans(windowWeek, NOW);
+    expect(spans).toHaveLength(11);
+    const glyphs = spans.slice(3, 10);
+    expect(glyphs.map((s) => s.text).join("")).toBe("▪▪▪▪▪▪▫");
+    expect(glyphs.filter((s) => s.fg === "primary")).toHaveLength(6);
+    expect(glyphs.filter((s) => s.fg === "textMuted")).toHaveLength(1);
+    for (const span of glyphs) {
+      expect(span.fg).toBe(span.text === "▪" ? "primary" : "textMuted");
     }
   });
 
-  it("returns the fallback hex when primary is missing or malformed", () => {
-    expect(blendShade(undefined, PANEL, 0.6)).toBe("#666666");
-    expect(blendShade({} as RgbaLike, undefined, 0.25)).toBe("#666666");
+  it("renders the ↻ suffix in textMuted", () => {
+    const spans = quotaRowSpans(window5h, NOW);
+    expect(spans).toHaveLength(11);
+    expect(spans[10]).toEqual({ text: " ↻ 52m", fg: "textMuted" });
   });
 
-  it("falls back to a black panel base when the panel is missing", () => {
-    expect(blendShade(PRIMARY, undefined, FILL_RATIO)).toBe("#8e371a");
-    expect(blendShade(PRIMARY, undefined, EMPTY_RATIO)).toBe("#3b170b");
+  it("omits the suffix span when nextResetTime is undefined", () => {
+    const spans = quotaRowSpans({ label: "5h", percentage: 6 }, NOW);
+    expect(spans).toHaveLength(10);
+    expect(spans.some((s) => s.text.includes("↻"))).toBe(false);
   });
 });
