@@ -15,7 +15,7 @@ const UNIT_TO_LABEL: Record<number, "5h" | "week"> = {
 };
 
 export async function fetchQuota(baseUrl: string, apiKey: string): Promise<unknown> {
-  const url = `${baseUrl.replace(/\/+$/, "")}/api/monitor/usage/quota/limit`;
+  const url = `${baseUrl.replace(/\/?$/, "")}/api/monitor/usage/quota/limit`;
   const res = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
   if (!res.ok) {
     throw new Error(`quota fetch failed: HTTP ${res.status}`);
