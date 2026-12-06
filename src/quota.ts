@@ -73,18 +73,6 @@ export function resolveKey(
   return undefined;
 }
 
-export interface RgbaLike {
-  toInts(): [number, number, number, number];
-}
-
-export function asRgbaLike(value: unknown): RgbaLike | undefined {
-  if (typeof (value as RgbaLike | null)?.toInts === "function") return (value as RgbaLike);
-  if (typeof value !== "object" || value === null) return undefined;
-  const { r, g, b } = value as { r?: unknown; g?: unknown; b?: unknown };
-  if (typeof r !== "number" || typeof g !== "number" || typeof b !== "number") return undefined;
-  return { toInts: () => [r, g, b, 255] };
-}
-
 export type CompactBarCell = { char: "▪" | "▫"; filled: boolean };
 
 export function buildCompactBarCells(percent: number): CompactBarCell[] {

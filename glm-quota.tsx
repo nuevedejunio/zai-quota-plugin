@@ -1,15 +1,15 @@
 /** @jsxImportSource @opentui/solid */
 import type { TuiPlugin, TuiPluginModule, TuiThemeCurrent } from "@opencode-ai/plugin/tui"
+import type { RGBA } from "@opentui/core"
 import { createSignal } from "solid-js"
 import {
-  asRgbaLike,
   buildCompactBarCells,
   fetchQuota,
   formatCountdown,
   parseQuota,
   resolveKey,
 } from "./src/quota"
-import type { ParsedQuota, QuotaWindow, RgbaLike } from "./src/quota"
+import type { ParsedQuota, QuotaWindow } from "./src/quota"
 
 interface PluginOptions {
   apiKey?: string
@@ -59,10 +59,10 @@ function quotaBarLine(
   window: QuotaWindow,
   theme: TuiThemeCurrent | undefined,
 ) {
-  const colors: Record<QuotaSpanToken, RgbaLike | undefined> = {
-    text: asRgbaLike(theme?.text),
-    textMuted: asRgbaLike(theme?.textMuted),
-    primary: asRgbaLike(theme?.primary),
+  const colors: Record<QuotaSpanToken, RGBA | undefined> = {
+    text: theme?.text,
+    textMuted: theme?.textMuted,
+    primary: theme?.primary,
   }
   return (
     <text>
