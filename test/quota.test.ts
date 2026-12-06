@@ -50,38 +50,36 @@ const NOW = 1_000_000_000_000;
 describe("parseQuota", () => {
   it("maps HAR fixture: 5h→24, week→39, TIME_LIMIT ignored", () => {
     const parsed = parseQuota(fixture);
-    expect(parsed.fiveHour?.label).toBe("5h");
-    expect(parsed.fiveHour?.percentage).toBe(24);
-    expect(parsed.weekly?.label).toBe("week");
-    expect(parsed.weekly?.percentage).toBe(39);
-    expect(Object.keys(parsed).sort()).toEqual(["fiveHour", "weekly"]);
+    expect(parsed["5h"]?.percentage).toBe(24);
+    expect(parsed["week"]?.percentage).toBe(39);
+    expect(Object.keys(parsed).sort()).toEqual(["5h", "week"]);
   });
 
   it("keeps finite nextResetTime values", () => {
     const parsed = parseQuota(fixture);
-    expect(parsed.fiveHour?.nextResetTime).toBe(1796407271613);
-    expect(parsed.weekly?.nextResetTime).toBe(1796940023999);
+    expect(parsed["5h"]?.nextResetTime).toBe(1796407271613);
+    expect(parsed["week"]?.nextResetTime).toBe(1796940023999);
   });
 
   it("omits a missing weekly entry", () => {
     const parsed = parseQuota({ data: { limits: [fixture.data.limits[0]] } });
-    expect(parsed.fiveHour?.percentage).toBe(24);
-    expect(parsed.weekly).toBeUndefined();
+    expect(parsed["5h"]?.percentage).toBe(24);
+    expect(parsed["week"]).toBeUndefined();
   });
 
   it("drops countdown when nextResetTime is garbage", () => {
     const parsed = parseQuota({
       data: { limits: [{ type: "TOKENS_LIMIT", unit: 3, percentage: 10, nextResetTime: "soon" }] },
     });
-    expect(parsed.fiveHour?.percentage).toBe(10);
-    expect(parsed.fiveHour?.nextResetTime).toBeUndefined();
+    expect(parsed["5h"]?.percentage).toBe(10);
+    expect(parsed["5h"]?.nextResetTime).toBeUndefined();
   });
 
   it("drops entries with non-finite percentage", () => {
     const parsed = parseQuota({
       data: { limits: [{ type: "TOKENS_LIMIT", unit: 3, percentage: "99" }] },
     });
-    expect(parsed.fiveHour).toBeUndefined();
+    expect(parsed["5h"]).toBeUndefined();
   });
 
   it("tolerates garbage payloads", () => {
@@ -199,13 +197,11 @@ describe("fetchQuota", () => {
 });
 
 const window5h: QuotaWindow = {
-  label: "5h",
   percentage: 6,
   nextResetTime: NOW + 52 * MIN,
 };
 
 const windowWeek: QuotaWindow = {
-  label: "week",
   percentage: 85,
   nextResetTime: NOW + (4 * 24 + 23) * 60 * MIN,
 };
@@ -258,11 +254,11 @@ describe("buildCompactBarCells", () => {
 
 describe("quotaRowText", () => {
   it("renders the 5h fixture: '5h     6% ▫▫▫▫▫▫▫ ↻ 52m'", () => {
-    expect(quotaRowText(window5h, NOW)).toBe("5h     6% ▫▫▫▫▫▫▫ ↻ 52m");
+    expect(quotaRowText("5h", window5h, NOW)).toBe("5h     6% ▫▫▫▫▫▫▫ ↻ 52m");
   });
 
   it("renders the week fixture: 'week  85% ▪▪▪▪▪▪▫ ↻ 4d 23h' with 6 filled / 1 empty", () => {
-    const row = quotaRowText(windowWeek, NOW);
+    const row = quotaRowText("week", windowWeek, NOW);
     expect(row).toBe("week  85% ▪▪▪▪▪▪▫ ↻ 4d 23h");
     expect(glyphsOf(row).split("▪")).toHaveLength(7);
     expect(row).toHaveLength(26);
@@ -270,7 +266,7 @@ describe("quotaRowText", () => {
 
   it("right-aligns the percent in a 4-char column", () => {
     const percentColumn = (percentage: number) =>
-      quotaRowText({ label: "5h", percentage }, NOW).slice(5, 9);
+      quotaRowText("5h", { percentage }, NOW).slice(5, 9);
     expect(percentColumn(0)).toBe("  0%");
     expect(percentColumn(6)).toBe("  6%");
     expect(percentColumn(85)).toBe(" 85%");
@@ -281,23 +277,24 @@ describe("quotaRowText", () => {
     for (const percentage of [0, 6, 50, 85, 99, 100]) {
       const label = percentage === 100 ? "5h" : "week";
       const row = quotaRowText(
-        { label, percentage, nextResetTime: NOW + 52 * MIN },
+        label,
+        { percentage, nextResetTime: NOW + 52 * MIN },
         NOW,
       );
       expect(glyphsOf(row)).toHaveLength(7);
       expect(row.length).toBeLessThanOrEqual(25);
       expect(row).toMatch(ROW_SHAPE);
     }
-    expect(quotaRowText({ label: "5h", percentage: 100, nextResetTime: NOW + 52 * MIN }, NOW)).toBe(
+    expect(quotaRowText("5h", { percentage: 100, nextResetTime: NOW + 52 * MIN }, NOW)).toBe(
       "5h   100% ▪▪▪▪▪▪▪ ↻ 52m",
     );
-    expect(quotaRowText({ label: "week", percentage: 100, nextResetTime: NOW + 52 * MIN }, NOW)).toBe(
+    expect(quotaRowText("week", { percentage: 100, nextResetTime: NOW + 52 * MIN }, NOW)).toBe(
       "week 100% ▪▪▪▪▪▪▪ ↻ 52m",
     );
   });
 
   it("omits the ↻ suffix entirely when nextResetTime is undefined", () => {
-    const row = quotaRowText({ label: "week", percentage: 42 }, NOW);
+    const row = quotaRowText("week", { percentage: 42 }, NOW);
     expect(row).toBe("week  42% ▪▪▪▫▫▫▫");
     expect(row.includes("↻")).toBe(false);
     expect(row.endsWith("▫")).toBe(true);
@@ -307,10 +304,11 @@ describe("quotaRowText", () => {
   it("never renders the word 'resets' in any row", () => {
     for (const percentage of [0, 6, 50, 85, 99, 100]) {
       const withReset = quotaRowText(
-        { label: "5h", percentage, nextResetTime: NOW + 133 * MIN },
+        "5h",
+        { percentage, nextResetTime: NOW + 133 * MIN },
         NOW,
       );
-      const withoutReset = quotaRowText({ label: "5h", percentage }, NOW);
+      const withoutReset = quotaRowText("5h", { percentage }, NOW);
       expect(withReset).not.toContain("resets");
       expect(withoutReset).not.toContain("resets");
     }
@@ -330,14 +328,14 @@ describe("quotaRowSpans color tokens", () => {
   });
 
   it("renders the label prefix in textMuted and the percent in text", () => {
-    const spans = quotaRowSpans(windowWeek, NOW);
+    const spans = quotaRowSpans("week", windowWeek, NOW);
     expect(spans[0]).toEqual({ text: "week ", fg: "textMuted" });
     expect(spans[1]).toEqual({ text: " 85%", fg: "text" });
     expect(spans[2]).toEqual({ text: " ", fg: "text" });
   });
 
   it("maps filled ▪ spans to primary and empty ▫ spans to textMuted", () => {
-    const spans = quotaRowSpans(windowWeek, NOW);
+    const spans = quotaRowSpans("week", windowWeek, NOW);
     expect(spans).toHaveLength(11);
     const glyphs = spans.slice(3, 10);
     expect(glyphs.map((s) => s.text).join("")).toBe("▪▪▪▪▪▪▫");
@@ -349,13 +347,13 @@ describe("quotaRowSpans color tokens", () => {
   });
 
   it("renders the ↻ suffix in textMuted", () => {
-    const spans = quotaRowSpans(window5h, NOW);
+    const spans = quotaRowSpans("5h", window5h, NOW);
     expect(spans).toHaveLength(11);
     expect(spans[10]).toEqual({ text: " ↻ 52m", fg: "textMuted" });
   });
 
   it("omits the suffix span when nextResetTime is undefined", () => {
-    const spans = quotaRowSpans({ label: "5h", percentage: 6 }, NOW);
+    const spans = quotaRowSpans("5h", { percentage: 6 }, NOW);
     expect(spans).toHaveLength(10);
     expect(spans.some((s) => s.text.includes("↻"))).toBe(false);
   });

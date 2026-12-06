@@ -1,13 +1,9 @@
 export interface QuotaWindow {
-  label: "5h" | "week";
   percentage: number;
   nextResetTime?: number;
 }
 
-export interface ParsedQuota {
-  fiveHour?: QuotaWindow;
-  weekly?: QuotaWindow;
-}
+export type ParsedQuota = { "5h"?: QuotaWindow; "week"?: QuotaWindow };
 
 const UNIT_TO_LABEL: Record<number, "5h" | "week"> = {
   3: "5h",
@@ -43,12 +39,11 @@ export function parseQuota(payload: unknown): ParsedQuota {
     const label = typeof record.unit === "number" ? UNIT_TO_LABEL[record.unit] : undefined;
     if (!label) continue;
     if (typeof record.percentage !== "number" || !Number.isFinite(record.percentage)) continue;
-    const window: QuotaWindow = { label, percentage: record.percentage };
+    const window: QuotaWindow = { percentage: record.percentage };
     if (typeof record.nextResetTime === "number" && Number.isFinite(record.nextResetTime)) {
       window.nextResetTime = record.nextResetTime;
     }
-    if (label === "5h") out.fiveHour = window;
-    else out.weekly = window;
+    out[label] = window;
   }
   return out;
 }

@@ -29,9 +29,13 @@ export function titleSpans(): QuotaSpan[] {
   return [{ text: "Z.ai quota", fg: "text", bold: true }]
 }
 
-export function quotaRowSpans(window: QuotaWindow, now: number = Date.now()): QuotaSpan[] {
+export function quotaRowSpans(
+  label: "5h" | "week",
+  window: QuotaWindow,
+  now: number = Date.now(),
+): QuotaSpan[] {
   const spans: QuotaSpan[] = [
-    { text: window.label === "5h" ? "5h   " : "week ", fg: "textMuted" },
+    { text: label === "5h" ? "5h   " : "week ", fg: "textMuted" },
     { text: `${window.percentage}%`.padStart(4), fg: "text" },
     { text: " ", fg: "text" },
   ]
@@ -44,13 +48,17 @@ export function quotaRowSpans(window: QuotaWindow, now: number = Date.now()): Qu
   return spans
 }
 
-export function quotaRowText(window: QuotaWindow, now: number = Date.now()): string {
-  return quotaRowSpans(window, now)
+export function quotaRowText(label: "5h" | "week", window: QuotaWindow, now: number = Date.now()): string {
+  return quotaRowSpans(label, window, now)
     .map((span) => span.text)
     .join("")
 }
 
-function quotaBarLine(window: QuotaWindow, theme: TuiThemeCurrent | undefined) {
+function quotaBarLine(
+  label: "5h" | "week",
+  window: QuotaWindow,
+  theme: TuiThemeCurrent | undefined,
+) {
   const colors: Record<QuotaSpanToken, RgbaLike | undefined> = {
     text: asRgbaLike(theme?.text),
     textMuted: asRgbaLike(theme?.textMuted),
@@ -58,7 +66,7 @@ function quotaBarLine(window: QuotaWindow, theme: TuiThemeCurrent | undefined) {
   }
   return (
     <text>
-      {quotaRowSpans(window).map((span) => {
+      {quotaRowSpans(label, window).map((span) => {
         // text nodes apply colors only via style.fg/style.bg; direct fg/bg props are dropped
         const spanStyle = { fg: colors[span.fg] } as never
         return <span style={spanStyle}>{span.text}</span>
@@ -106,8 +114,8 @@ const tui: TuiPlugin = async (api, options) => {
             <text fg={theme.text}>
               <b>Z.ai quota</b>
             </text>
-            {state?.fiveHour && quotaBarLine(state.fiveHour, theme)}
-            {state?.weekly && quotaBarLine(state.weekly, theme)}
+            {state?.["5h"] && quotaBarLine("5h", state["5h"], theme)}
+            {state?.["week"] && quotaBarLine("week", state["week"], theme)}
             {!state && error() && <text fg={muted}>{error()}</text>}
           </box>
         )
