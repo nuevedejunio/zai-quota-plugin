@@ -48,12 +48,6 @@ export function quotaRowSpans(
   return spans
 }
 
-export function quotaRowText(label: "5h" | "week", window: QuotaWindow, now: number = Date.now()): string {
-  return quotaRowSpans(label, window, now)
-    .map((span) => span.text)
-    .join("")
-}
-
 function quotaBarLine(
   label: "5h" | "week",
   window: QuotaWindow,
