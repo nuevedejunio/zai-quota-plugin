@@ -3,7 +3,7 @@ import type { TuiPlugin, TuiPluginModule, TuiThemeCurrent } from "@opencode-ai/p
 import type { RGBA } from "@opentui/core"
 import { createSignal } from "solid-js"
 import {
-  buildCompactBarCells,
+  buildBarCells,
   fetchQuota,
   formatCountdown,
   parseQuota,
@@ -39,8 +39,8 @@ export function quotaRowSpans(
     { text: `${window.percentage}%`.padStart(4), fg: "text" },
     { text: " ", fg: "text" },
   ]
-  for (const cell of buildCompactBarCells(window.percentage)) {
-    spans.push({ text: cell.char, fg: cell.filled ? "primary" : "textMuted" })
+  for (const cell of buildBarCells(window.percentage)) {
+    spans.push({ text: cell, fg: cell === "▪" ? "primary" : "textMuted" })
   }
   if (window.nextResetTime !== undefined) {
     spans.push({ text: ` ↻ ${formatCountdown(window.nextResetTime, now)}`, fg: "textMuted" })

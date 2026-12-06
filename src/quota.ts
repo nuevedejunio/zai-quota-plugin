@@ -73,15 +73,14 @@ export function resolveKey(
   return undefined;
 }
 
-export type CompactBarCell = { char: "▪" | "▫"; filled: boolean };
+export type BarCell = "▪" | "▫";
 
-export function buildCompactBarCells(percent: number): CompactBarCell[] {
+export function buildBarCells(percent: number): BarCell[] {
   const rounded = Math.round((percent / 100) * 7);
   const filled = Number.isFinite(rounded) ? Math.min(7, Math.max(0, rounded)) : 0;
-  const cells: CompactBarCell[] = [];
+  const cells: BarCell[] = [];
   for (let i = 0; i < 7; i++) {
-    const isFilled = i < filled;
-    cells.push({ char: isFilled ? "▪" : "▫", filled: isFilled });
+    cells.push(i < filled ? "▪" : "▫");
   }
   return cells;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
-  buildCompactBarCells,
+  buildBarCells,
   fetchQuota,
   formatCountdown,
   parseQuota,
@@ -207,16 +207,16 @@ const windowWeek: QuotaWindow = {
 };
 
 const filledCount = (percent: number): number =>
-  buildCompactBarCells(percent).filter((c) => c.filled).length;
+  buildBarCells(percent).filter((c) => c === "▪").length;
 
 const glyphsOf = (row: string): string => (row.match(/[▪▫]/g) ?? []).join("");
 
 const ROW_SHAPE = /^(5h|week)\s{2,}\d{1,3}% [▪▫]{7}( ↻ \S.*)?$/;
 
-describe("buildCompactBarCells", () => {
+describe("buildBarCells", () => {
   it("always returns exactly 7 cells", () => {
     for (const percent of [-5, 0, 1, 6, 50, 71, 72, 85, 99, 100, 150, Number.NaN]) {
-      expect(buildCompactBarCells(percent)).toHaveLength(7);
+      expect(buildBarCells(percent)).toHaveLength(7);
     }
   });
 
@@ -238,17 +238,16 @@ describe("buildCompactBarCells", () => {
     expect(filledCount(Number.NaN)).toBe(0);
     expect(filledCount(Number.POSITIVE_INFINITY)).toBe(0);
     expect(filledCount(Number.NEGATIVE_INFINITY)).toBe(0);
-    expect(buildCompactBarCells(Number.NaN).every((c) => c.char === "▫")).toBe(true);
+    expect(buildBarCells(Number.NaN).every((c) => c === "▫")).toBe(true);
   });
 
   it("uses ▪ for filled, ▫ for empty, ordered filled-first", () => {
-    const cells = buildCompactBarCells(50);
-    expect(cells.every((c) => c.char === "▪" || c.char === "▫")).toBe(true);
-    expect(cells.every((c) => c.filled === (c.char === "▪"))).toBe(true);
-    expect(cells.map((c) => c.char).join("")).toBe("▪▪▪▪▫▫▫");
-    const firstEmpty = cells.findIndex((c) => !c.filled);
-    expect(cells.slice(0, firstEmpty).every((c) => c.filled)).toBe(true);
-    expect(cells.slice(firstEmpty).every((c) => !c.filled)).toBe(true);
+    const cells = buildBarCells(50);
+    expect(cells.every((c) => c === "▪" || c === "▫")).toBe(true);
+    expect(cells.join("")).toBe("▪▪▪▪▫▫▫");
+    const firstEmpty = cells.indexOf("▫");
+    expect(cells.slice(0, firstEmpty).every((c) => c === "▪")).toBe(true);
+    expect(cells.slice(firstEmpty).every((c) => c === "▫")).toBe(true);
   });
 });
 
