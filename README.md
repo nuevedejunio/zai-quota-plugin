@@ -5,19 +5,15 @@ OpenCode TUI plugin that shows Z.ai Coding Plan quota in the session sidebar —
 
 ## Install
 
-Add the repo to `plugin` in `~/.config/opencode/tui.json`:
+Add it to `plugin` in `~/.config/opencode/tui.json`:
 
 ```json
 {
   "plugin": [
-    "zai-quota-plugin@nuevedejunio/zai-quota-plugin"
+    "zai-quota-plugin@1.0.1"
   ]
 }
 ```
-
-Restart OpenCode. The plugin is cloned and installed automatically on first
-start; after plugin updates, remove `~/.cache/opencode/packages` and restart
-to reinstall.
 
 ## Configuration
 
