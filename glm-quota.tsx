@@ -35,7 +35,7 @@ export function quotaRowSpans(
   now: number = Date.now(),
 ): QuotaSpan[] {
   const spans: QuotaSpan[] = [
-    { text: label === "5h" ? "5h   " : "week ", fg: "textMuted" },
+    { text: label.padEnd(5), fg: "textMuted" },
     { text: `${window.percentage}%`.padStart(4), fg: "text" },
     { text: " ", fg: "text" },
   ]
