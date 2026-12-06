@@ -1,7 +1,15 @@
 # zai-quota-plugin
 
+[![npm](https://img.shields.io/npm/v/zai-quota-plugin)](https://www.npmjs.com/package/zai-quota-plugin)
+[![npm downloads](https://img.shields.io/npm/dm/zai-quota-plugin)](https://www.npmjs.com/package/zai-quota-plugin)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 OpenCode TUI plugin that shows Z.ai Coding Plan quota in the session sidebar —
 5-hour and weekly token limits with usage bars and reset countdown.
+
+Works with any [Z.ai](https://z.ai) / Zhipu AI coding plan (GLM models) and
+reads the same API key environment variable that OpenCode's Zhipu provider
+uses, so it usually works with zero configuration.
 
 ## Install
 
@@ -34,3 +42,7 @@ bun install
 bun test
 bunx tsc --noEmit
 ```
+
+## License
+
+[MIT](LICENSE)
