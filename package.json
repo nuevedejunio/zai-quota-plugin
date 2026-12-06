@@ -23,7 +23,8 @@
   },
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "version": "sed -i \"s/zai-quota-plugin@[0-9.]*/zai-quota-plugin@$npm_package_version/\" README.md && git add README.md"
   },
   "devDependencies": {
     "@opencode-ai/plugin": "1.19.5",
