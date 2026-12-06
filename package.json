@@ -4,7 +4,10 @@
   "description": "OpenCode TUI plugin that shows Z.ai Coding Plan quota in the session sidebar",
   "type": "module",
   "license": "MIT",
-  "repository": "github:nuevedejunio/zai-quota-plugin",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nuevedejunio/zai-quota-plugin.git"
+  },
   "files": [
     "glm-quota.tsx",
     "src",
