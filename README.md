@@ -13,15 +13,22 @@ uses, so it usually works with zero configuration.
 
 ## Install
 
-Add it to `plugin` in `~/.config/opencode/tui.json`:
+Add it to `plugins` in `~/.config/opencode/cli.json`:
 
 ```json
 {
-  "plugin": [
-    "zai-quota-plugin@1.0.2"
+  "plugins": [
+    "zai-quota-plugin@2.0.0"
   ]
 }
 ```
+
+## Compatibility
+
+This version targets OpenCode v2 only. v1 plugin builds do not run in
+OpenCode v2 and vice versa (per the official
+[migrate-v1 docs](https://opencode.ai/docs/build/plugins/migrate-v1/)), so
+users on OpenCode 1.x must stay on plugin 1.x.
 
 ## Configuration
 
@@ -34,6 +41,21 @@ works with zero config.
 | `apiKey` | `ZAI_API_KEY`, then `ZHIPU_API_KEY` env | Bearer token for the quota API |
 | `baseUrl` | `https://api.z.ai` | Upstream base URL |
 | `refreshMinutes` | `5` | Poll interval, clamped to a minimum of `1` |
+
+Pass options in the object form:
+
+```json
+{
+  "plugins": [
+    {
+      "package": "zai-quota-plugin",
+      "options": {
+        "refreshMinutes": 10
+      }
+    }
+  ]
+}
+```
 
 ## Development
 
