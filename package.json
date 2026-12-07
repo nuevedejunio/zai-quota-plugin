@@ -1,6 +1,6 @@
 {
   "name": "zai-quota-plugin",
-  "version": "1.0.2",
+  "version": "2.0.0",
   "description": "OpenCode TUI plugin that shows Z.ai (Zhipu, GLM) Coding Plan quota (5-hour and weekly token limits) in the session sidebar",
   "keywords": [
     "opencode",
@@ -27,6 +27,9 @@
   "exports": {
     "./tui": "./glm-quota.tsx"
   },
+  "dependencies": {
+    "@opencode/plugin": "~2.4.5"
+  },
   "peerDependencies": {
     "@opentui/core": ">=0.8.0",
     "@opentui/solid": ">=0.8.0",
@@ -35,11 +38,10 @@
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "version": "sed -i \"s/zai-quota-plugin@[0-9.]*/zai-quota-plugin@$npm_package_version/\" README.md && git add README.md"
+    "version": "sed -i \"s/zai-quota-plugin@[0-9][0-9.]*/zai-quota-plugin@$npm_package_version/\" README.md && git add README.md"
   },
   "devDependencies": {
-    "@opencode-ai/plugin": "1.19.5",
-    "@opencode/theme": "2.4.4",
+    "@opencode/theme": "2.4.5",
     "@types/bun": "^1.4.5",
     "solid-js": "^1.9.17",
     "typescript": "^7.0.2"

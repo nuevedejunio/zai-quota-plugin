@@ -1,5 +1,6 @@
 /** @jsxImportSource @opentui/solid */
-import type { TuiPlugin, TuiPluginModule, TuiThemeCurrent } from "@opencode-ai/plugin/tui"
+import { Plugin } from "@opencode/plugin/tui"
+import type { ResolvedTheme } from "@opencode/theme/tui"
 import type { RGBA } from "@opentui/core"
 import { createSignal } from "solid-js"
 import {
@@ -51,17 +52,17 @@ export function quotaRowSpans(
 function quotaBarLine(
   label: "5h" | "week",
   window: QuotaWindow,
-  theme: TuiThemeCurrent | undefined,
+  theme: ResolvedTheme | undefined,
 ) {
   const colors: Record<QuotaSpanToken, RGBA | undefined> = {
-    text: theme?.text,
-    textMuted: theme?.textMuted,
-    primary: theme?.primary,
+    text: theme?.text.base,
+    textMuted: theme?.text.muted,
+    primary: theme?.hue.interactive[200],
   }
   return (
     <text>
       {quotaRowSpans(label, window).map((span) => {
-        // text nodes apply colors only via style.fg/style.bg; direct fg/bg props are dropped
+        // span style fg is the safe fallback; the direct fg prop is the documented alternative
         const spanStyle = { fg: colors[span.fg] } as never
         return <span style={spanStyle}>{span.text}</span>
       })}
@@ -69,43 +70,43 @@ function quotaBarLine(
   )
 }
 
-const tui: TuiPlugin = async (api, options) => {
-  const settings = (options ?? {}) as PluginOptions
-  const apiKey = resolveKey(settings, process.env)
-  if (!apiKey) return
+export default Plugin.define({
+  id: "glm-quota",
+  setup(context) {
+    const settings = (context.options ?? {}) as PluginOptions
+    const apiKey = resolveKey(settings, process.env)
+    if (!apiKey) return
 
-  const baseUrl = settings.baseUrl ?? "https://api.z.ai"
-  const refreshMinutes = Math.max(
-    1,
-    Number.isFinite(settings.refreshMinutes) ? settings.refreshMinutes! : 5,
-  )
+    const baseUrl = settings.baseUrl ?? "https://api.z.ai"
+    const refreshMinutes = Math.max(
+      1,
+      Number.isFinite(settings.refreshMinutes) ? settings.refreshMinutes! : 5,
+    )
 
-  const [quota, setQuota] = createSignal<ParsedQuota | undefined>(undefined)
-  const [error, setError] = createSignal<string | undefined>(undefined)
+    const [quota, setQuota] = createSignal<ParsedQuota | undefined>(undefined)
+    const [error, setError] = createSignal<string | undefined>(undefined)
 
-  const refresh = async () => {
-    try {
-      setQuota(parseQuota(await fetchQuota(baseUrl, apiKey)))
-      setError(undefined)
-    } catch {
-      if (quota() === undefined) setError("offline")
+    const refresh = async () => {
+      try {
+        setQuota(parseQuota(await fetchQuota(baseUrl, apiKey)))
+        setError(undefined)
+      } catch {
+        if (quota() === undefined) setError("offline")
+      }
     }
-  }
 
-  void refresh()
-  const timer = setInterval(() => void refresh(), refreshMinutes * 60_000)
-  api.lifecycle.onDispose(() => clearInterval(timer))
+    void refresh()
+    const timer = setInterval(() => void refresh(), refreshMinutes * 60_000)
 
-  api.slots.register({
-    order: 60,
-    slots: {
-      sidebar_content: (ctx) => {
+    const theme = context.theme
+    const muted = theme.text.muted
+    const unregister = context.ui.slot({
+      append: "sidebar.content",
+      render: () => {
         const state = quota()
-        const theme = ctx.theme.current
-        const muted = theme.textMuted
         return (
           <box flexDirection="column">
-            <text fg={theme.text}>
+            <text fg={theme.text.base}>
               <b>Z.ai quota</b>
             </text>
             {state?.["5h"] && quotaBarLine("5h", state["5h"], theme)}
@@ -114,11 +115,11 @@ const tui: TuiPlugin = async (api, options) => {
           </box>
         )
       },
-    },
-  })
-}
+    })
 
-export default {
-  id: "glm-quota",
-  tui,
-} satisfies TuiPluginModule
+    return () => {
+      clearInterval(timer)
+      unregister()
+    }
+  },
+})
