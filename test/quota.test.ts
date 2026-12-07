@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import type { CredentialEntry, OpenCodeClient } from "@opencode/client";
 import {
   buildBarCells,
   fetchQuota,
@@ -7,7 +8,13 @@ import {
   resolveKey,
 } from "../src/quota";
 import type { QuotaWindow } from "../src/quota";
-import { quotaRowSpans, titleSpans } from "../glm-quota";
+import {
+  quotaRowSpans,
+  titleSpans,
+  resolveApiKey,
+  resolveStoredKey,
+  storedKeyOf,
+} from "../glm-quota";
 
 const fixture = {
   code: 200,
@@ -352,5 +359,292 @@ describe("quotaRowSpans color tokens", () => {
     const spans = quotaRowSpans("5h", { percentage: 6 }, NOW);
     expect(spans).toHaveLength(10);
     expect(spans.some((s) => s.text.includes("↻"))).toBe(false);
+  });
+});
+
+type FakeClient = Pick<OpenCodeClient, "provider" | "credential">;
+
+const keyEntry = (integrationID: string, key: string, active = true): CredentialEntry => ({
+  id: `cred-${key}`,
+  integrationID,
+  label: "fake credential",
+  active,
+  value: { type: "key", key },
+});
+
+const oauthEntry = (integrationID: string, active = true): CredentialEntry => ({
+  id: `cred-${integrationID}-oauth`,
+  integrationID,
+  label: "fake credential",
+  active,
+  value: {
+    type: "oauth",
+    methodID: "fake-method",
+    refresh: "fake-refresh",
+    access: "fake-access",
+    expires: 0,
+  },
+});
+
+const externalEntry = (integrationID: string, active = true): CredentialEntry => ({
+  id: `cred-${integrationID}-external`,
+  integrationID,
+  label: "fake credential",
+  active,
+  value: { type: "external", methodID: "fake-method" },
+});
+
+const fakeClient = (
+  opts: {
+    integrationID?: string;
+    providerRejects?: boolean;
+    listRejects?: boolean;
+    entries?: CredentialEntry[];
+  } = {},
+): { calls: { provider: number; list: number }; client: FakeClient } => {
+  const calls = { provider: 0, list: 0 };
+  const client = {
+    provider: {
+      get: async () => {
+        calls.provider++;
+        if (opts.providerRejects) throw new Error("fake provider.get failure");
+        return { location: {}, data: { integrationID: opts.integrationID } };
+      },
+    },
+    credential: {
+      list: async () => {
+        calls.list++;
+        if (opts.listRejects) throw new Error("fake credential.list failure");
+        return opts.entries ?? [];
+      },
+    },
+  };
+  return { calls, client: client as unknown as FakeClient };
+};
+
+// throws synchronously if anything invokes the client at all
+const throwingClient = (): FakeClient =>
+  ({
+    provider: {
+      get: () => {
+        throw new Error("fake provider.get must not be called");
+      },
+    },
+    credential: {
+      list: () => {
+        throw new Error("fake credential.list must not be called");
+      },
+    },
+  }) as unknown as FakeClient;
+
+describe("storedKeyOf", () => {
+  it("S1-1: returns the active key credential matching integrationID exactly", () => {
+    const entries = [
+      keyEntry("other-integration", "unrelated-key-1"),
+      keyEntry("zai-coding-plan", "stored-key-exact-1"),
+    ];
+    expect(storedKeyOf(entries, "zai-coding-plan")).toBe("stored-key-exact-1");
+  });
+
+  it("S1-1: skips inactive entries even when integrationID matches exactly", () => {
+    const entries = [
+      keyEntry("zai-coding-plan", "inactive-key-1", false),
+      keyEntry("zai-coding-plan", "active-key-2"),
+    ];
+    expect(storedKeyOf(entries, "zai-coding-plan")).toBe("active-key-2");
+  });
+
+  it("S1-1: skips oauth/external-typed entries even when integrationID matches", () => {
+    const entries = [
+      oauthEntry("zai-coding-plan"),
+      externalEntry("zai-coding-plan"),
+      keyEntry("zai-coding-plan", "typed-key-1"),
+    ];
+    expect(storedKeyOf(entries, "zai-coding-plan")).toBe("typed-key-1");
+  });
+
+  it("S1-1: returns undefined when no entry matches the integrationID", () => {
+    const entries = [keyEntry("unrelated", "unrelated-key-1"), oauthEntry("unrelated-2")];
+    expect(storedKeyOf(entries, "zai-coding-plan")).toBeUndefined();
+  });
+
+  it("S1-2: falls back to a case-insensitive zai substring when no exact match", () => {
+    const entries = [
+      keyEntry("unrelated-integration", "unrelated-key-1"),
+      keyEntry("ZAI-Coding-Plan", "mixed-case-key-1"),
+    ];
+    expect(storedKeyOf(entries, "zai-coding-plan")).toBe("mixed-case-key-1");
+    expect(storedKeyOf(entries, undefined)).toBe("mixed-case-key-1");
+  });
+
+  it("S1-2: substring fallback matches ids that merely contain zai", () => {
+    const entries = [keyEntry("some-zai-integration", "substring-key-1")];
+    expect(storedKeyOf(entries, "zai-coding-plan")).toBe("substring-key-1");
+    expect(storedKeyOf(entries, undefined)).toBe("substring-key-1");
+  });
+
+  it("S1-2: multiple zai-ish active credentials resolve to the first in list order", () => {
+    const entries = [
+      keyEntry("unrelated", "unrelated-key-1"),
+      keyEntry("ZAI-PROD", "first-zai-key-2"),
+      keyEntry("zai-dev", "second-zai-key-3"),
+    ];
+    expect(storedKeyOf(entries, undefined)).toBe("first-zai-key-2");
+    expect(storedKeyOf(entries, "zai-coding-plan")).toBe("first-zai-key-2");
+  });
+
+  it("S1-2: inactive zai-ish entries are skipped in the fallback", () => {
+    const entries = [
+      keyEntry("ZAI-PROD", "inactive-key-1", false),
+      keyEntry("zai-dev", "active-key-2"),
+    ];
+    expect(storedKeyOf(entries, undefined)).toBe("active-key-2");
+  });
+
+  it("returns undefined when no active key entry is zai-ish", () => {
+    const entries = [keyEntry("unrelated", "unrelated-key-1"), oauthEntry("also-unrelated")];
+    expect(storedKeyOf(entries, undefined)).toBeUndefined();
+    expect(storedKeyOf([], "zai-coding-plan")).toBeUndefined();
+  });
+});
+
+describe("resolveStoredKey", () => {
+  it("S1-1: resolves via provider.get integrationID exact match with exactly 2 client calls", async () => {
+    const { calls, client } = fakeClient({
+      integrationID: "zai-coding-plan",
+      entries: [
+        keyEntry("unrelated", "unrelated-key-1"),
+        keyEntry("zai-coding-plan", "stored-key-exact-1"),
+      ],
+    });
+    await expect(resolveStoredKey(client)).resolves.toBe("stored-key-exact-1");
+    expect(calls).toEqual({ provider: 1, list: 1 });
+  });
+
+  it("S1-2: falls back to substring when provider.get rejects", async () => {
+    const { client } = fakeClient({
+      providerRejects: true,
+      entries: [keyEntry("ZAI-Coding-Plan", "fallback-key-1")],
+    });
+    await expect(resolveStoredKey(client)).resolves.toBe("fallback-key-1");
+  });
+
+  it("S1-2: falls back to substring when provider.get yields no integrationID", async () => {
+    const { client } = fakeClient({
+      entries: [keyEntry("some-zai-integration", "fallback-key-2")],
+    });
+    await expect(resolveStoredKey(client)).resolves.toBe("fallback-key-2");
+  });
+
+  it("prefers the exact integrationID match over zai-substring entries", async () => {
+    const { client } = fakeClient({
+      integrationID: "zai-coding-plan",
+      entries: [
+        keyEntry("zai-other", "substring-key-1"),
+        keyEntry("zai-coding-plan", "exact-key-2"),
+      ],
+    });
+    await expect(resolveStoredKey(client)).resolves.toBe("exact-key-2");
+  });
+
+  it("S3-1: empty credential list resolves to undefined", async () => {
+    const { client } = fakeClient({ integrationID: "zai-coding-plan", entries: [] });
+    await expect(resolveStoredKey(client)).resolves.toBeUndefined();
+  });
+
+  it("S3-1: only wrong-typed credentials resolve to undefined", async () => {
+    const { client } = fakeClient({
+      integrationID: "zai-coding-plan",
+      entries: [oauthEntry("zai-coding-plan"), externalEntry("zai-coding-plan")],
+    });
+    await expect(resolveStoredKey(client)).resolves.toBeUndefined();
+  });
+
+  it("S3-1: credential.list rejecting resolves to undefined without throwing", async () => {
+    const { client } = fakeClient({ integrationID: "zai-coding-plan", listRejects: true });
+    await expect(resolveStoredKey(client)).resolves.toBeUndefined();
+  });
+
+  it("S3-1: provider.get and credential.list both rejecting resolves to undefined", async () => {
+    const { client } = fakeClient({ providerRejects: true, listRejects: true });
+    await expect(resolveStoredKey(client)).resolves.toBeUndefined();
+  });
+});
+
+describe("resolveApiKey chain", () => {
+  it("S2-1: non-blank options.apiKey wins, trimmed, with zero client calls", async () => {
+    const { calls, client } = fakeClient({
+      integrationID: "zai-coding-plan",
+      entries: [keyEntry("zai-coding-plan", "stored-key-1")],
+    });
+    await expect(
+      resolveApiKey({ apiKey: "  opt-key-1  " }, client, { ZAI_API_KEY: "env-key-1" }),
+    ).resolves.toBe("opt-key-1");
+    expect(calls).toEqual({ provider: 0, list: 0 });
+  });
+
+  it("S2-1: non-blank options key wins even when the client would throw on any call", async () => {
+    await expect(
+      resolveApiKey({ apiKey: "opt-key-2" }, throwingClient(), { ZAI_API_KEY: "env-key-2" }),
+    ).resolves.toBe("opt-key-2");
+  });
+
+  it("S2-1: blank/whitespace/absent options.apiKey does not short-circuit", async () => {
+    const { client } = fakeClient({
+      integrationID: "zai-coding-plan",
+      entries: [keyEntry("zai-coding-plan", "stored-key-3")],
+    });
+    await expect(resolveApiKey({ apiKey: "   " }, client, {})).resolves.toBe("stored-key-3");
+    await expect(resolveApiKey({ apiKey: "" }, client, {})).resolves.toBe("stored-key-3");
+    await expect(resolveApiKey({}, client, {})).resolves.toBe("stored-key-3");
+  });
+
+  it("S3-1: no options and no stored key falls through to env ZAI_API_KEY", async () => {
+    const { client } = fakeClient({ integrationID: "zai-coding-plan", entries: [] });
+    await expect(resolveApiKey({}, client, { ZAI_API_KEY: "env-zai-key-1" })).resolves.toBe(
+      "env-zai-key-1",
+    );
+  });
+
+  it("S3-1: env ZHIPU_API_KEY used when ZAI_API_KEY is absent", async () => {
+    const { client } = fakeClient({
+      providerRejects: true,
+      entries: [keyEntry("unrelated", "unrelated-key-1")],
+    });
+    await expect(resolveApiKey({}, client, { ZHIPU_API_KEY: "env-zhipu-key-1" })).resolves.toBe(
+      "env-zhipu-key-1",
+    );
+  });
+
+  it("S3-1: all sources empty resolves to undefined", async () => {
+    const { client } = fakeClient({ providerRejects: true, entries: [] });
+    await expect(resolveApiKey({}, client, {})).resolves.toBeUndefined();
+  });
+
+  it("SC-003: options beat stored beat env when all are present", async () => {
+    const withOptions = fakeClient({
+      integrationID: "zai-coding-plan",
+      entries: [keyEntry("zai-coding-plan", "stored-key-1")],
+    });
+    await expect(
+      resolveApiKey(
+        { apiKey: "opt-key-1" },
+        withOptions.client,
+        { ZAI_API_KEY: "env-key-1", ZHIPU_API_KEY: "env-key-2" },
+      ),
+    ).resolves.toBe("opt-key-1");
+
+    const noOptions = fakeClient({
+      integrationID: "zai-coding-plan",
+      entries: [keyEntry("zai-coding-plan", "stored-key-2")],
+    });
+    await expect(
+      resolveApiKey({}, noOptions.client, { ZAI_API_KEY: "env-key-3", ZHIPU_API_KEY: "env-key-4" }),
+    ).resolves.toBe("stored-key-2");
+
+    const storedAbsent = fakeClient({ providerRejects: true, entries: [] });
+    await expect(resolveApiKey({}, storedAbsent.client, { ZAI_API_KEY: "env-key-5" })).resolves.toBe(
+      "env-key-5",
+    );
   });
 });

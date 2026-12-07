@@ -2,6 +2,7 @@
 import { Plugin } from "@opencode/plugin/tui"
 import type { ResolvedTheme } from "@opencode/theme/tui"
 import type { RGBA } from "@opentui/core"
+import type { CredentialEntry, OpenCodeClient } from "@opencode/client"
 import { createSignal } from "solid-js"
 import {
   buildBarCells,
@@ -70,11 +71,55 @@ function quotaBarLine(
   )
 }
 
+const PROVIDER_ID = "zai-coding-plan"
+
+export function storedKeyOf(
+  entries: CredentialEntry[],
+  integrationID: string | undefined,
+): string | undefined {
+  let substringMatch: string | undefined
+  for (const entry of entries) {
+    if (!entry.active || entry.value.type !== "key") continue
+    const key = entry.value.key
+    if (integrationID !== undefined && entry.integrationID === integrationID) return key
+    if (substringMatch === undefined && entry.integrationID.toLowerCase().includes("zai")) {
+      substringMatch = key
+    }
+  }
+  return substringMatch
+}
+
+export async function resolveStoredKey(
+  client: Pick<OpenCodeClient, "provider" | "credential">,
+): Promise<string | undefined> {
+  try {
+    let integrationID: string | undefined
+    try {
+      const provider = await client.provider.get({ providerID: PROVIDER_ID })
+      integrationID = provider.data.integrationID
+    } catch {
+      integrationID = undefined
+    }
+    return storedKeyOf(await client.credential.list(), integrationID)
+  } catch {
+    return undefined
+  }
+}
+
+export async function resolveApiKey(
+  settings: PluginOptions,
+  client: Pick<OpenCodeClient, "provider" | "credential">,
+  env: Record<string, string | undefined>,
+): Promise<string | undefined> {
+  // a non-blank options.apiKey short-circuits before any stored-credential lookup
+  return settings.apiKey?.trim() || (await resolveStoredKey(client)) || resolveKey(undefined, env)
+}
+
 export default Plugin.define({
   id: "glm-quota",
-  setup(context) {
+  async setup(context) {
     const settings = (context.options ?? {}) as PluginOptions
-    const apiKey = resolveKey(settings, process.env)
+    const apiKey = await resolveApiKey(settings, context.client, process.env)
     if (!apiKey) return
 
     const baseUrl = settings.baseUrl ?? "https://api.z.ai"
