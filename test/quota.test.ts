@@ -1,5 +1,7 @@
-import { describe, expect, it } from "bun:test";
 import type { CredentialEntry, OpenCodeClient } from "@opencode/client";
+import { readFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { describe, expect, it } from "vitest";
 import {
   buildBarCells,
   fetchQuota,
@@ -157,48 +159,70 @@ describe("resolveKey", () => {
   });
 });
 
+interface MockReply {
+  status: number;
+  body: string;
+  contentType?: string;
+}
+
+async function serve(reply: () => MockReply) {
+  const seenAuth: { value: string | null } = { value: null };
+  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    seenAuth.value = req.headers.authorization ?? null;
+    const { status, body, contentType } = reply();
+    res.writeHead(status, { "content-type": contentType ?? "text/plain" });
+    res.end(body);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("listening", resolve);
+    server.once("error", reject);
+    server.listen(0);
+  });
+  const address = server.address();
+  const port = typeof address === "object" && address !== null ? address.port : 0;
+  return {
+    port,
+    seenAuth,
+    stop: async () => {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
 describe("fetchQuota", () => {
   it("sends bearer auth and returns parsed JSON", async () => {
-    const seenAuth: { value: string | null } = { value: null };
-    const server = Bun.serve({
-      port: 0,
-      fetch: (req) => {
-        seenAuth.value = req.headers.get("authorization");
-        return Response.json({ ok: true });
-      },
-    });
+    const server = await serve(() => ({
+      status: 200,
+      body: JSON.stringify({ ok: true }),
+      contentType: "application/json",
+    }));
     try {
       const payload = (await fetchQuota(`http://localhost:${server.port}`, "sekrit")) as {
         ok: boolean;
       };
       expect(payload.ok).toBe(true);
-      expect(seenAuth.value).toBe("Bearer sekrit");
+      expect(server.seenAuth.value).toBe("Bearer sekrit");
     } finally {
-      server.stop(true);
+      await server.stop();
     }
   });
 
   it("rejects on HTTP 500", async () => {
-    const server = Bun.serve({
-      port: 0,
-      fetch: () => new Response("boom", { status: 500 }),
-    });
+    const server = await serve(() => ({ status: 500, body: "boom" }));
     try {
       await expect(fetchQuota(`http://localhost:${server.port}`, "k")).rejects.toThrow();
     } finally {
-      server.stop(true);
+      await server.stop();
     }
   });
 
   it("rejects on invalid JSON", async () => {
-    const server = Bun.serve({
-      port: 0,
-      fetch: () => new Response("not json", { status: 200 }),
-    });
+    const server = await serve(() => ({ status: 200, body: "not json" }));
     try {
       await expect(fetchQuota(`http://localhost:${server.port}`, "k")).rejects.toThrow();
     } finally {
-      server.stop(true);
+      await server.stop();
     }
   });
 });
@@ -319,7 +343,7 @@ describe("quotaRowSpans", () => {
 
   it("keeps src/ and glm-quota.tsx free of the word 'resets'", async () => {
     for (const path of ["src/quota.ts", "glm-quota.tsx"]) {
-      const source = await Bun.file(new URL(`../${path}`, import.meta.url)).text();
+      const source = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
       expect(source.includes("resets")).toBe(false);
     }
   });

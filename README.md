@@ -60,9 +60,9 @@ Pass options in the object form:
 ## Development
 
 ```bash
-bun install
-bun test
-bunx tsc --noEmit
+npm install
+npm test
+npm run typecheck
 ```
 
 ## Publishing
