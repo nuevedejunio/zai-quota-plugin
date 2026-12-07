@@ -38,9 +38,17 @@ works with zero config.
 ## Development
 
 ```bash
-bun install
-bun test
-bunx tsc --noEmit
+npm install
+npm test
+npm run typecheck
+```
+
+## Publishing
+
+```bash
+npm version patch
+npm login
+npm publish
 ```
 
 ## License
