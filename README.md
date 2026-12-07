@@ -43,6 +43,14 @@ bun test
 bunx tsc --noEmit
 ```
 
+## Publishing
+
+```bash
+npm version patch
+npm login
+npm publish
+```
+
 ## License
 
 [MIT](LICENSE)
