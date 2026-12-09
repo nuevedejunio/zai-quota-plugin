@@ -1,6 +1,6 @@
 {
   "name": "zai-quota-plugin",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "OpenCode TUI plugin that shows Z.ai (Zhipu, GLM) Coding Plan quota (5-hour and weekly token limits) in the session sidebar",
   "keywords": [
     "opencode",
