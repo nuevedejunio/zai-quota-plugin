@@ -29,8 +29,12 @@ export function titleSpans(): QuotaSpan[] {
   return [{ text: "Z.ai quota", fg: "text", bold: true }]
 }
 
+export function planSpans(level: string): QuotaSpan[] {
+  return [{ text: `Plan: ${level}`, fg: "textMuted" }]
+}
+
 export function quotaRowSpans(
-  label: "5h" | "week",
+  label: "5h" | "week" | "tools",
   window: QuotaWindow,
   now: number = Date.now(),
 ): QuotaSpan[] {
@@ -48,11 +52,7 @@ export function quotaRowSpans(
   return spans
 }
 
-function quotaBarLine(
-  label: "5h" | "week",
-  window: QuotaWindow,
-  theme: TuiThemeCurrent | undefined,
-) {
+function spanLine(spans: QuotaSpan[], theme: TuiThemeCurrent | undefined) {
   const colors: Record<QuotaSpanToken, RGBA | undefined> = {
     text: theme?.text,
     textMuted: theme?.textMuted,
@@ -60,13 +60,25 @@ function quotaBarLine(
   }
   return (
     <text>
-      {quotaRowSpans(label, window).map((span) => {
+      {spans.map((span) => {
         // text nodes apply colors only via style.fg/style.bg; direct fg/bg props are dropped
         const spanStyle = { fg: colors[span.fg] } as never
         return <span style={spanStyle}>{span.text}</span>
       })}
     </text>
   )
+}
+
+function quotaBarLine(
+  label: "5h" | "week" | "tools",
+  window: QuotaWindow,
+  theme: TuiThemeCurrent | undefined,
+) {
+  return spanLine(quotaRowSpans(label, window), theme)
+}
+
+function planLine(level: string, theme: TuiThemeCurrent | undefined) {
+  return spanLine(planSpans(level), theme)
 }
 
 const tui: TuiPlugin = async (api, options) => {
@@ -108,8 +120,10 @@ const tui: TuiPlugin = async (api, options) => {
             <text fg={theme.text}>
               <b>Z.ai quota</b>
             </text>
+            {state?.level && planLine(state.level, theme)}
             {state?.["5h"] && quotaBarLine("5h", state["5h"], theme)}
             {state?.["week"] && quotaBarLine("week", state["week"], theme)}
+            {state?.tools && quotaBarLine("tools", state.tools, theme)}
             {!state && error() && <text fg={muted}>{error()}</text>}
           </box>
         )

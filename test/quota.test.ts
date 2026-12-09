@@ -9,7 +9,11 @@ import {
   resolveKey,
 } from "../src/quota";
 import type { QuotaWindow } from "../src/quota";
-import { quotaRowSpans, titleSpans } from "../glm-quota";
+import {
+  quotaRowSpans,
+  titleSpans,
+  planSpans,
+} from "../glm-quota";
 
 const fixture = {
   code: 200,
@@ -50,11 +54,15 @@ const MIN = 60_000;
 const NOW = 1_000_000_000_000;
 
 describe("parseQuota", () => {
-  it("maps HAR fixture: 5h→24, week→39, TIME_LIMIT ignored", () => {
+  it("maps HAR fixture: 5h→24, week→39, tools→0%, level→lite", () => {
     const parsed = parseQuota(fixture);
     expect(parsed["5h"]?.percentage).toBe(24);
     expect(parsed["week"]?.percentage).toBe(39);
-    expect(Object.keys(parsed).sort()).toEqual(["5h", "week"]);
+    expect(parsed.tools).toEqual({
+      percentage: 0,
+      nextResetTime: 1797205150999,
+    });
+    expect(parsed.level).toBe("lite");
   });
 
   it("keeps finite nextResetTime values", () => {
@@ -90,6 +98,83 @@ describe("parseQuota", () => {
     expect(parseQuota({})).toEqual({});
     expect(parseQuota({ data: { limits: "x" } })).toEqual({});
     expect(parseQuota({ data: { limits: [null, 3, { type: "TOKENS_LIMIT" }] } })).toEqual({});
+  });
+});
+
+const timeLimitEntry = fixture.data.limits.find((entry) => entry.type === "TIME_LIMIT")!;
+
+describe("parseQuota tools entry", () => {
+  it("ignores usageDetails when present", () => {
+    const withDetails = {
+      ...fixture,
+      data: {
+        ...fixture.data,
+        limits: [
+          ...fixture.data.limits.filter((entry) => entry.type !== "TIME_LIMIT"),
+          { ...timeLimitEntry, usageDetails: [{ modelCode: "search-prime", usage: 51 }] },
+        ],
+      },
+    };
+    const parsed = parseQuota(withDetails);
+    expect(parsed.tools).toEqual({
+      percentage: 0,
+      nextResetTime: 1797205150999,
+    });
+  });
+
+  it("omits tools when the TIME_LIMIT entry is missing", () => {
+    const parsed = parseQuota({
+      code: 200,
+      msg: "Operation successful",
+      success: true,
+      data: {
+        limits: fixture.data.limits.filter((entry) => entry.type !== "TIME_LIMIT"),
+        level: "lite",
+      },
+    });
+    expect(parsed.tools).toBeUndefined();
+    expect(parsed["week"]?.percentage).toBe(39);
+    expect(parsed.level).toBe("lite");
+  });
+
+  it("parses TIME_LIMIT with only a percentage, ignoring allowance fields", () => {
+    const parsed = parseQuota({
+      data: {
+        limits: [{ type: "TIME_LIMIT", unit: 5, usage: 100, currentValue: 5, remaining: 95, percentage: 42 }],
+      },
+    });
+    expect(parsed.tools).toEqual({ percentage: 42 });
+  });
+
+  it("drops TIME_LIMIT entries without a finite percentage", () => {
+    const parsed = parseQuota({
+      data: {
+        limits: [{ type: "TIME_LIMIT", unit: 5, usage: 100, currentValue: 5, remaining: 95 }],
+      },
+    });
+    expect(parsed.tools).toBeUndefined();
+  });
+
+  it("keeps only the first TIME_LIMIT entry", () => {
+    const parsed = parseQuota({
+      data: { limits: [timeLimitEntry, { ...timeLimitEntry, percentage: 99 }] },
+    });
+    expect(parsed.tools?.percentage).toBe(0);
+  });
+
+  it("keeps parsing windows when limits is missing but level exists", () => {
+    const parsed = parseQuota({ data: { level: "pro" } });
+    expect(parsed).toEqual({ level: "pro" });
+  });
+
+  it("omits level when absent or empty", () => {
+    const withLevel = parseQuota({ data: { limits: fixture.data.limits, level: "lite" } });
+    expect(withLevel.level).toBe("lite");
+    const withoutLevel = parseQuota({ data: { limits: fixture.data.limits } });
+    expect(withoutLevel.level).toBeUndefined();
+    expect(withoutLevel.tools).toBeDefined();
+    const emptyLevel = parseQuota({ data: { limits: fixture.data.limits, level: "" } });
+    expect(emptyLevel.level).toBeUndefined();
   });
 });
 
@@ -378,3 +463,57 @@ describe("quotaRowSpans color tokens", () => {
     expect(spans.some((s) => s.text.includes("↻"))).toBe(false);
   });
 });
+
+const toolsFixture: QuotaWindow = {
+  percentage: 58,
+  nextResetTime: NOW + (3 * 24 + 4) * 60 * MIN,
+};
+
+const toolsRowText = (tools: QuotaWindow, now: number): string =>
+  quotaRowSpans("tools", tools, now)
+    .map((span) => span.text)
+    .join("");
+
+describe("toolsRowSpans", () => {
+  it("renders the tools fixture: 'tools 58% ▪▪▪▪▫▫▫ ↻ 3d 4h'", () => {
+    expect(toolsRowText(toolsFixture, NOW)).toBe("tools 58% ▪▪▪▪▫▫▫ ↻ 3d 4h");
+  });
+
+  it("omits the ↻ suffix when nextResetTime is undefined", () => {
+    expect(toolsRowText({ ...toolsFixture, nextResetTime: undefined }, NOW)).toBe(
+      "tools 58% ▪▪▪▪▫▫▫",
+    );
+  });
+
+  it("renders the bar from percentage: 0→empty, 100→full", () => {
+    expect(toolsRowText({ ...toolsFixture, percentage: 0 }, NOW)).toContain("▫▫▫▫▫▫▫");
+    expect(toolsRowText({ ...toolsFixture, percentage: 100 }, NOW)).toContain("▪▪▪▪▪▪▪");
+  });
+
+  it("keeps the label in a 5-char column and the percent right-aligned in 4", () => {
+    const row = toolsRowText({ ...toolsFixture, percentage: 5 }, NOW);
+    expect(row.startsWith("tools  5% ")).toBe(true);
+  });
+
+  it("maps the label to textMuted, the percent to text, bar to primary/textMuted", () => {
+    const spans = quotaRowSpans("tools", toolsFixture, NOW);
+    expect(spans[0]).toEqual({ text: "tools", fg: "textMuted" });
+    expect(spans[1]).toEqual({ text: " 58%", fg: "text" });
+    const glyphs = spans.slice(3, 10);
+    for (const span of glyphs) {
+      expect(span.fg).toBe(span.text === "▪" ? "primary" : "textMuted");
+    }
+    expect(spans[10]).toEqual({ text: " ↻ 3d 4h", fg: "textMuted" });
+  });
+});
+
+describe("planSpans", () => {
+  it("renders 'Plan: lite' in textMuted", () => {
+    expect(planSpans("lite")).toEqual([{ text: "Plan: lite", fg: "textMuted" }]);
+  });
+
+  it("renders any plan string verbatim", () => {
+    expect(planSpans("pro")[0]?.text).toBe("Plan: pro");
+  });
+});
+
