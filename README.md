@@ -18,7 +18,7 @@ Add it to `plugin` in `~/.config/opencode/tui.json`:
 ```json
 {
   "plugin": [
-    "zai-quota-plugin@1.0.2"
+    "zai-quota-plugin@1.1.0"
   ]
 }
 ```
