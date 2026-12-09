@@ -3,7 +3,12 @@ export interface QuotaWindow {
   nextResetTime?: number;
 }
 
-export type ParsedQuota = { "5h"?: QuotaWindow; "week"?: QuotaWindow };
+export type ParsedQuota = {
+  "5h"?: QuotaWindow;
+  week?: QuotaWindow;
+  tools?: QuotaWindow;
+  level?: string;
+};
 
 const UNIT_TO_LABEL: Record<number, "5h" | "week"> = {
   3: "5h",
@@ -25,27 +30,46 @@ export async function fetchQuota(baseUrl: string, apiKey: string): Promise<unkno
 }
 
 export function parseQuota(payload: unknown): ParsedQuota {
-  const limits =
+  const data =
     typeof payload === "object" && payload !== null
-      ? (payload as { data?: { limits?: unknown } }).data?.limits
+      ? (payload as { data?: { limits?: unknown; level?: unknown } }).data
       : undefined;
-  if (!Array.isArray(limits)) return {};
+  if (typeof data !== "object" || data === null) return {};
 
   const out: ParsedQuota = {};
+  if (typeof data.level === "string" && data.level.length > 0) {
+    out.level = data.level;
+  }
+
+  const limits = data.limits;
+  if (!Array.isArray(limits)) return out;
+
   for (const item of limits) {
     if (typeof item !== "object" || item === null) continue;
     const record = item as Record<string, unknown>;
-    if (record.type !== "TOKENS_LIMIT") continue;
-    const label = typeof record.unit === "number" ? UNIT_TO_LABEL[record.unit] : undefined;
-    if (!label) continue;
-    if (typeof record.percentage !== "number" || !Number.isFinite(record.percentage)) continue;
-    const window: QuotaWindow = { percentage: record.percentage };
-    if (typeof record.nextResetTime === "number" && Number.isFinite(record.nextResetTime)) {
-      window.nextResetTime = record.nextResetTime;
+    if (record.type === "TOKENS_LIMIT") {
+      const label = typeof record.unit === "number" ? UNIT_TO_LABEL[record.unit] : undefined;
+      if (!label) continue;
+      const window = parseWindow(record);
+      if (!window) continue;
+      out[label] = window;
+      continue;
     }
-    out[label] = window;
+    if (record.type === "TIME_LIMIT" && out.tools === undefined) {
+      const window = parseWindow(record);
+      if (window) out.tools = window;
+    }
   }
   return out;
+}
+
+function parseWindow(record: Record<string, unknown>): QuotaWindow | undefined {
+  if (typeof record.percentage !== "number" || !Number.isFinite(record.percentage)) return undefined;
+  const window: QuotaWindow = { percentage: record.percentage };
+  if (typeof record.nextResetTime === "number" && Number.isFinite(record.nextResetTime)) {
+    window.nextResetTime = record.nextResetTime;
+  }
+  return window;
 }
 
 export function formatCountdown(msUntilReset: number, now: number = Date.now()): string {
