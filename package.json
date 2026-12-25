@@ -28,7 +28,7 @@
     "./tui": "./glm-quota.tsx"
   },
   "dependencies": {
-    "@opencode/plugin": "~2.4.5"
+    "@opencode/plugin": "~2.6.0"
   },
   "peerDependencies": {
     "@opentui/core": ">=0.8.0",
@@ -41,8 +41,8 @@
     "version": "sed -i \"s/zai-quota-plugin@[0-9][0-9.]*/zai-quota-plugin@$npm_package_version/\" README.md && git add README.md"
   },
   "devDependencies": {
-    "@opencode/client": "~2.4.5",
-    "@opencode/theme": "~2.4.5",
+    "@opencode/client": "~2.6.0",
+    "@opencode/theme": "~2.6.0",
     "@types/node": "^22.20.7",
     "solid-js": "^1.9.17",
     "typescript": "^7.0.2",
